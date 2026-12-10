@@ -15,7 +15,7 @@ Install the extension. That's it.
 - It registers the Forkpoint MCP server for the editor's AI by itself, running it on the editor's own
   runtime, so you need no CLI and no Node.js.
 - Nothing is written into your project. Decisions live in `~/.forkpoint`.
-- If you already ran `forkpoint setup`, the extension sees it and doesn't register the server twice.
+- If you already ran `npx forkpoint-mcp setup`, the extension sees it and doesn't register the server twice.
 - A short walkthrough opens on first run: check the connection, pick a mode, try a sample decision.
 
 Requires VS Code 1.101 or newer, or a current Cursor.

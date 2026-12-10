@@ -338,7 +338,7 @@ async function checkConnection(): Promise<void> {
     cursor: "Forkpoint is connected: this extension registered the MCP server in Cursor. No CLI or Node.js install needed.",
     global: "Forkpoint is connected through `forkpoint setup` (registered globally), so the extension does not register it again.",
     unsupported:
-      "This editor cannot register MCP servers from an extension (VS Code 1.101 or newer is needed). Run `npx forkpoint setup` in a terminal instead.",
+      "This editor cannot register MCP servers from an extension (VS Code 1.101 or newer is needed). Run `npx forkpoint-mcp setup` in a terminal instead.",
   }[registration];
   const pick = await vscode.window.showInformationMessage(message, ...(registration === "vscode" ? ["Show MCP servers"] : []));
   if (pick) vscode.commands.executeCommand("workbench.mcp.listServer").then(undefined, () => {});

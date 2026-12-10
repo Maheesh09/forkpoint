@@ -1,6 +1,6 @@
 {
-  "name": "forkpoint",
-  "version": "0.3.1",
+  "name": "forkpoint-mcp",
+  "version": "0.3.2",
   "description": "You make the design decisions, the AI writes the code. Design decision points for Claude Code, Cursor and Copilot over MCP, with an adaptive skill profile.",
   "scripts": {
     "build": "node scripts/embed-ui.mjs && tsc",
@@ -14,7 +14,7 @@
     "adr",
     "learning"
   ],
-  "author": "",
+  "author": "Maheesha Pramuditha",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -30,9 +30,18 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maheesh09/forkpoint.git"
+  },
+  "homepage": "https://github.com/Maheesh09/forkpoint#readme",
+  "bugs": {
+    "url": "https://github.com/Maheesh09/forkpoint/issues"
   }
 }
