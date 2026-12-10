@@ -165,6 +165,17 @@ export class Store {
     writeJsonAtomic(join(this.dir, "project.json"), { name: this.project.name, root: this.project.root, remote: this.project.remote });
   }
 
+  /** The architecture map the user's AI built with forkpoint_explain, if any. */
+  explainMap(): import("./explain-map.js").SavedMap | undefined {
+    const saved = readJson<import("./explain-map.js").SavedMap>(join(this.dir, "explain-map.json"));
+    return saved?.version === 1 && saved.map ? saved : undefined;
+  }
+
+  saveExplainMap(saved: import("./explain-map.js").SavedMap): void {
+    this.remember();
+    writeJsonAtomic(join(this.dir, "explain-map.json"), saved);
+  }
+
   /** Reasons the user confirmed or rewrote on the `forkpoint explain` map, by node id. */
   explainNotes(): Record<string, { reason: string; at: string }> {
     return readJson<Record<string, { reason: string; at: string }>>(join(this.dir, "explain.json")) ?? {};

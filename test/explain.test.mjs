@@ -177,3 +177,98 @@ test("explain page and API: serves the walkthrough, saves reasons, rejects bad i
     server.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// The map your AI builds
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../dist/server.js";
+import { aiMapSchema, checkMap } from "../dist/explain-map.js";
+
+const AI_MAP = {
+  summary: "A shop: a React checkout calls an Express API, which prices items, charges Stripe and stores orders.",
+  groups: [{ id: "orders", label: "Order handling", note: "route, then services" }],
+  nodes: [
+    { id: "checkout", label: "Checkout page", lane: "client", kind: "ui", role: "Places the order", files: ["web/src/pages/Checkout.tsx"] },
+    { id: "orders-route", label: "Orders route", lane: "server", kind: "route", group: "orders", role: "POST /api/orders", files: ["server/src/routes/orders.ts"],
+      decision: { question: "Server framework", chosen: "Express", over: ["Fastify"], why: "familiar and small", source: "guess" } },
+    { id: "create-order", label: "createOrder", lane: "server", kind: "logic", group: "orders", role: "Prices, charges, saves", files: ["server/src/services/orders.ts", "server/src/missing.ts"] },
+    { id: "postgres", label: "PostgreSQL", lane: "data", kind: "db", role: "Keeps orders", files: ["server/prisma/schema.prisma"],
+      decision: { question: "Database", chosen: "PostgreSQL", over: ["MongoDB"], why: "orders and stock need transactions", source: "docs", evidence: "README" } },
+    { id: "stripe", label: "Stripe", lane: "outside", kind: "external", role: "Takes payment" },
+  ],
+  edges: [
+    { from: "checkout", to: "orders-route" },
+    { from: "orders-route", to: "create-order" },
+    { from: "create-order", to: "postgres" },
+    { from: "create-order", to: "stripe" },
+    { from: "create-order", to: "nowhere" },
+  ],
+  hosting: { name: "Render" },
+  flows: [
+    { title: "Placing an order", trigger: "The user presses Place order", steps: [
+      { node: "checkout", file: "web/src/pages/Checkout.tsx", line: 7, say: "The page posts the cart." },
+      { node: "orders-route", file: "server/src/routes/orders.ts", symbol: "ordersRouter.post", say: "Express receives it." },
+      { node: "create-order", file: "server/src/services/orders.ts", line: 999, symbol: "createOrder", say: "createOrder does the work." },
+      { node: "stripe", file: "server/src/services/orders.ts", line: 7, say: "Stripe charges the card." },
+      { node: "postgres", file: "server/src/nope.ts", line: 3, say: "Saved." },
+    ] },
+  ],
+};
+
+test("AI map: checked against the real files, code filled in by Forkpoint", () => {
+  sandbox();
+  const root = shop();
+  const { map, warnings, errors } = checkMap(root, aiMapSchema.parse(AI_MAP));
+  assert.deepEqual(map.nodes.find((n) => n.id === "create-order").files, ["server/src/services/orders.ts"], "missing files are dropped");
+  assert.ok(warnings.some((w) => /missing\.ts/.test(w)));
+  assert.equal(map.edges.length, 4, "edges to unknown nodes are dropped");
+  const steps = map.flows[0].steps;
+  assert.equal(steps.length, 4, "a step in a file that doesn't exist is dropped");
+  assert.ok(errors.some((e) => /nope\.ts/.test(e)));
+  assert.equal(steps[1].line, 10, "found by symbol");
+  assert.equal(steps[2].line, 5, "an impossible line falls back to the symbol");
+
+  const store = new Store(root);
+  store.saveExplainMap({ version: 1, map, at: new Date().toISOString(), warnings });
+  store.setExplainNote("postgres", "transactions across orders and stock");
+  const m = explain(root, store);
+  assert.equal(m.source, "ai");
+  assert.equal(m.nodes.length, 6, "hosting becomes a part");
+  assert.equal(m.groups[0].label, "Order handling");
+  assert.equal(byId(m, "orders-route").group, "orders");
+  assert.equal(byId(m, "orders-route").fork.source, "guess");
+  assert.equal(byId(m, "postgres").fork.status, "confirmed");
+  assert.equal(m.flows[0].trigger, "The user presses Place order");
+  assert.match(m.flows[0].steps[3].code.lines.join("\n"), /stripe\.paymentIntents\.create/, "code comes from the file, not the AI");
+});
+
+test("forkpoint_explain: brief first, then the map; saved and drawn", async () => {
+  sandbox();
+  const root = shop();
+  const server = createServer({ root });
+  const client = new Client({ name: "test-ai", version: "1.0.0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const call = async (args) => (await client.callTool({ name: "forkpoint_explain", arguments: args })).content[0].text;
+  try {
+    const brief = await call({});
+    assert.match(brief, /Call forkpoint_explain again with `map`/);
+    assert.match(brief, /POST \/api\/orders {2}server\/src\/routes\/orders\.ts:10/, "the scan's routes give the AI a head start");
+    assert.match(brief, /express \(server\/package\.json\)/);
+
+    const bad = await client.callTool({ name: "forkpoint_explain", arguments: { map: { ...AI_MAP, nodes: [{ ...AI_MAP.nodes[0], lane: "cloud" }] } } });
+    assert.ok(bad.isError, "the schema rejects a bad lane");
+
+    const saved = await call({ map: AI_MAP });
+    assert.match(saved, /OK saved: 5 parts, 1 flow\(s\), 4 steps/);
+    assert.match(saved, /nope\.ts/, "problems are reported so the AI can fix them");
+    assert.match(saved, /http:\/\/localhost:\d+\/explain\?project=/);
+    const store = new Store(root);
+    assert.equal(store.explainMap().by, "test-ai");
+    assert.equal(explain(root, store).source, "ai");
+  } finally {
+    await client.close();
+  }
+});

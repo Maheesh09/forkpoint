@@ -95,7 +95,7 @@ export async function handleApi(method: string, path: string, query: URLSearchPa
     const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject) : new Store(explainRoot);
     if (method === "GET" && path === "/api/explain") return explain(store.root, store);
     if (method === "POST") {
-      const node = typeof body?.node === "string" && /^[a-z]{1,20}$/.test(body.node) ? body.node : "";
+      const node = typeof body?.node === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(body.node) ? body.node : "";
       if (!node) throw new HttpError(400, "node is required");
       const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
       if (reason.length > 600) throw new HttpError(400, "reason is too long");

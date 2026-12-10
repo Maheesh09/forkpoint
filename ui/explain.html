@@ -9,14 +9,14 @@
   try { const t = localStorage.getItem("forkpoint-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
 </script>
 <style>
-  /* The walkthrough is drawn like an engineering sheet: columns for where code runs, parts as
-     labelled blocks, connections as pipes, and the one orange signal colour reserved for the
-     request you play through it. Every part is a fork: what you chose, and what you passed on. */
+  /* One idea per glance. The map shows where each part lives, as plain lists in four columns.
+     The only lines on it are the request you're following, in the one orange signal colour.
+     The story beside it says the same request in words, one step at a time. */
   :root {
     --paper: #f4f1e8; --sheet: #fffdf7; --ink: #1d1b16; --ink-2: #57524a; --ink-3: #6e685c;
-    --rule: #e2dccd; --rule-2: #cbc3b1; --hatch: #e9e3d4;
+    --rule: #e2dccd; --rule-2: #cbc3b1;
     --signal: #c2410c; --signal-soft: #fbe6d8; --own: #23704c; --own-soft: #dcefe3;
-    --code: #f0ebdf;
+    --code: #f0ebdf; --on-signal: #fff;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, Georgia, serif;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -25,27 +25,26 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --paper: #14130f; --sheet: #1c1a15; --ink: #eee8da; --ink-2: #b4ac9b; --ink-3: #948d7e;
-      --rule: #2c2922; --rule-2: #423d33; --hatch: #26231d;
-      --signal: #fb8a4c; --signal-soft: #3a2014; --own: #6fcf97; --own-soft: #16301f; --code: #23201a;
+      --rule: #2c2922; --rule-2: #423d33;
+      --signal: #fb8a4c; --signal-soft: #3a2014; --own: #6fcf97; --own-soft: #16301f; --code: #23201a; --on-signal: #1a0d05;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
     --paper: #14130f; --sheet: #1c1a15; --ink: #eee8da; --ink-2: #b4ac9b; --ink-3: #948d7e;
-    --rule: #2c2922; --rule-2: #423d33; --hatch: #26231d;
-    --signal: #fb8a4c; --signal-soft: #3a2014; --own: #6fcf97; --own-soft: #16301f; --code: #23201a;
+    --rule: #2c2922; --rule-2: #423d33;
+    --signal: #fb8a4c; --signal-soft: #3a2014; --own: #6fcf97; --own-soft: #16301f; --code: #23201a; --on-signal: #1a0d05;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body { background: var(--paper); }
   body { margin: 0; font: 15px/1.55 var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
   a { color: inherit; }
-  button { font: inherit; color: inherit; }
+  button, select { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 3px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   header { border-bottom: 1px solid var(--rule-2); }
-  .bar { max-width: 1320px; margin: 0 auto; padding: 12px 28px; display: flex; align-items: center; gap: 14px; }
+  .bar { max-width: 1480px; margin: 0 auto; padding: 12px 28px; display: flex; align-items: center; gap: 14px; }
   .brand { display: flex; align-items: center; gap: 9px; font: 600 19px/1 var(--serif); text-decoration: none; }
   .brand svg { width: 26px; height: 26px; }
   .crumb { font: 500 13px var(--mono); color: var(--ink-2); }
@@ -53,97 +52,121 @@
   .spacer { flex: 1; }
   .btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink); border-radius: 6px; padding: 6px 12px; font: 500 13.5px/1.3 var(--sans); cursor: pointer; text-decoration: none; }
   .btn:hover { border-color: var(--ink-2); }
+  .btn:disabled { opacity: .45; cursor: default; }
   .btn svg { width: 15px; height: 15px; }
   .btn.ink { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .btn.ink:hover { opacity: .9; }
   .iconbtn { width: 32px; height: 30px; padding: 0; justify-content: center; }
 
-  main { max-width: 1320px; margin: 0 auto; padding: 26px 28px 70px; }
-  .intro { display: flex; gap: 24px; align-items: flex-end; margin-bottom: 18px; }
-  .intro h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; margin: 0 0 6px; }
-  .intro p { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 72ch; }
-  .intro .actions { display: flex; gap: 8px; flex: none; }
+  main { max-width: 1480px; margin: 0 auto; padding: 24px 28px 60px; }
 
-  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
-  .sheet { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; position: relative; }
+  /* ---------- Intro: what it is, in one line ---------- */
+  .intro h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; margin: 0 0 6px; }
+  .intro p.summary { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 80ch; }
+  .meta { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 12px 0 18px; font-size: 14px; color: var(--ink-2); }
+  .meta .grow { flex: 1; min-width: 0; }
+  .source { display: flex; gap: 9px; align-items: center; margin: 0; }
+  .source i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--own); }
+  .source code { font: 12.5px var(--mono); }
+  .source q, .notice q { font-family: var(--mono); font-size: 13px; quotes: "“" "”"; }
+  .notice { display: flex; gap: 10px; align-items: center; background: var(--signal-soft); border: 1px solid var(--signal); border-radius: 4px; padding: 10px 12px; color: var(--ink); margin: 12px 0 0; max-width: 900px; font-size: 14px; }
+  .notice .btn { flex: none; margin-left: auto; }
+  .decisions { display: inline-flex; align-items: center; gap: 8px; }
+  .decisions b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- Two panes: the map, and the story of one request ---------- */
+  .panes { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 18px; align-items: start; }
+  .sheet { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 6px; overflow-x: auto; }
   #map { display: block; width: 100%; height: auto; user-select: none; }
-  @media (max-width: 760px) { .sheet { overflow-x: auto; } #map { min-width: 760px; } }
+  .legend { display: flex; gap: 22px; flex-wrap: wrap; align-items: center; padding: 10px 18px 12px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .legend svg { width: 16px; height: 16px; flex: none; }
+  .legend .line { width: 22px; height: 0; border-top: 2.4px solid var(--signal); }
 
   /* ---------- The drawing ---------- */
-  .border-outer { fill: none; stroke: var(--ink); stroke-width: 1.4; }
-  .border-inner { fill: none; stroke: var(--ink); stroke-width: .5; }
-  .col-rule { stroke: var(--rule-2); stroke-width: 1; }
-  .col-rule.property { stroke: var(--ink-3); stroke-dasharray: 14 4 2 4; }
-  .col-no { font: 600 11px var(--mono); fill: var(--ink-3); letter-spacing: .06em; }
-  .col-name { font: 600 11px var(--mono); fill: var(--ink); letter-spacing: .14em; }
+  .col-name { font: 700 11px var(--mono); fill: var(--ink); letter-spacing: .13em; }
   .col-sub { font: 400 12.5px var(--sans); fill: var(--ink-3); }
-  .hatch-line { stroke: var(--hatch); stroke-width: 1; }
-  .tick { stroke: var(--ink); stroke-width: 1; }
-  .zone { font: 500 9.5px var(--mono); fill: var(--ink-3); }
+  .col-rule { stroke: var(--ink); stroke-width: 1.4; }
+  .host { cursor: pointer; }
+  .host text { font: 500 12.5px var(--sans); fill: var(--ink-2); }
+  .host:hover text { fill: var(--ink); text-decoration: underline; }
+  .card { fill: var(--sheet); stroke: var(--rule-2); stroke-width: 1.2; }
+  .card-head { font: 600 15px var(--serif); fill: var(--ink); }
+  .card-note { font: 400 12px var(--sans); fill: var(--ink-3); }
+  .card-rule { stroke: var(--rule); stroke-width: 1; }
+  .row { cursor: pointer; }
+  .row .hit { fill: transparent; }
+  .row:hover .hit { fill: var(--code); }
+  .row .name { font: 500 14px var(--sans); fill: var(--ink); }
+  .row .bar { fill: var(--signal); opacity: 0; }
+  .row.visited .bar { opacity: .5; }
+  .row.current .hit { fill: var(--signal-soft); }
+  .row.current .bar { opacity: 1; }
+  .row.current .name { font-weight: 700; }
+  .row.selected .hit { fill: var(--code); }
+  .row.selected .name { text-decoration: underline; }
+  .row.off { opacity: .38; }
+  .row:focus { outline: none; }
+  .row:focus-visible .hit { stroke: var(--signal); stroke-width: 1.5; }
+  .num rect { fill: var(--signal); }
+  .num text { font: 700 10.5px var(--mono); fill: var(--on-signal); text-anchor: middle; }
+  .glyph { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .glyph.inferred { stroke: var(--ink-3); }
+  .glyph.confirmed, .glyph.decided { stroke: var(--own); }
+  .glyph circle { stroke: none; }
+  .glyph.inferred circle { fill: var(--ink-3); }
+  .glyph.confirmed circle, .glyph.decided circle { fill: var(--own); }
 
-  .pipe { fill: none; stroke: var(--ink-3); stroke-width: 1.4; }
-  @media (prefers-reduced-motion: no-preference) {
-    .first .pipe { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s .15s ease-out forwards; }
-    .first .part { animation: settle .5s ease-out backwards; }
-  }
-  @keyframes draw { to { stroke-dashoffset: 0; } }
-  @keyframes settle { from { opacity: 0; } }
-  .pipe-end { fill: var(--ink-3); }
-  .trail { fill: none; stroke: var(--signal); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .wire { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .wire.done { stroke: var(--signal); stroke-width: 2; opacity: .45; }
+  .wire.now { stroke: var(--signal); stroke-width: 2.8; }
+  .wire.plain { stroke: var(--rule-2); stroke-width: 1.3; }
+  .tip.done { fill: var(--signal); opacity: .45; }
+  .tip.now { fill: var(--signal); }
+  .tip.plain { fill: var(--rule-2); }
   .packet { fill: var(--signal); }
   .packet-ring { fill: none; stroke: var(--signal); stroke-width: 1.5; opacity: .5; }
 
-  .part { cursor: pointer; }
-  .part .frame { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.3; }
-  .part .tab { fill: var(--ink); }
-  .part .q { font: 600 10.5px var(--mono); fill: var(--ink-3); letter-spacing: .09em; }
-  .part .name { font: 600 18px var(--serif); fill: var(--ink); }
-  .part .over { font: 400 12.5px var(--sans); fill: var(--ink-3); }
-  .part .over-line { stroke: var(--ink-3); stroke-width: 1.2; fill: none; }
-  .part .over-line.alt { stroke-dasharray: 2.5 2.5; }
-  .part .over-dot { fill: var(--ink); }
-  .part.plain .frame { stroke-dasharray: 5 3; }
-  .part:hover .frame, .part:focus-visible .frame { stroke-width: 2.2; }
-  .part:focus { outline: none; }
-  .part.selected .frame { stroke-width: 2.6; }
-  .part.current .frame { stroke: var(--signal); stroke-width: 2.6; }
-  .part .halo { fill: none; stroke: var(--signal); stroke-width: 1.4; stroke-dasharray: 6 4; opacity: 0; }
-  .part.current .halo { opacity: 1; animation: march 1s linear infinite; }
-  @keyframes march { to { stroke-dashoffset: -20; } }
-  .part.dim { opacity: .38; }
-  .mark-inferred { fill: var(--sheet); stroke: var(--ink-2); stroke-width: 1.3; stroke-dasharray: 2.2 1.8; }
-  .mark-confirmed { fill: var(--own); }
-  .mark-decided { fill: var(--own); stroke: var(--sheet); stroke-width: 1.4; }
-  .mark-decided-ring { fill: none; stroke: var(--own); stroke-width: 1.3; }
-  .badge circle { fill: var(--signal); }
-  .badge text { font: 700 11px var(--mono); fill: #fff; text-anchor: middle; }
-  :root[data-theme="dark"] .badge text { fill: #1a0d05; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge text { fill: #1a0d05; } }
+  /* ---------- The story: the request in words ---------- */
+  .story { position: sticky; top: 14px; max-height: calc(100vh - 28px); display: flex; flex-direction: column; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 6px; }
+  .story .top { padding: 14px 16px 12px; border-bottom: 1px solid var(--rule); }
+  .kicker { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; }
+  .story select { width: 100%; margin: 6px 0 0; padding: 7px 10px; border: 1px solid var(--rule-2); border-radius: 6px; background: var(--paper); font: 600 15px var(--serif); }
+  .story .flowname { font: 600 17px/1.3 var(--serif); margin: 4px 0 0; }
+  .story .trigger { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); }
+  .controls { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--signal); color: var(--on-signal); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .play svg { width: 15px; height: 15px; }
+  .counter { font: 600 12.5px var(--mono); color: var(--ink-2); margin-right: auto; padding-left: 4px; }
+  .steps { list-style: none; margin: 0; padding: 6px 0 10px; overflow-y: auto; flex: 1; counter-reset: s; }
+  .steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 9px 16px; cursor: pointer; color: var(--ink-2); }
+  .steps li:hover { background: var(--paper); }
+  .steps .n { width: 24px; height: 24px; border-radius: 50%; border: 1.4px solid var(--rule-2); font: 700 11px/21px var(--mono); text-align: center; color: var(--ink-3); }
+  .steps li.done { color: var(--ink); }
+  .steps li.done .n { border-color: var(--signal); color: var(--signal); }
+  .steps li.now { color: var(--ink); background: var(--signal-soft); box-shadow: inset 3px 0 0 var(--signal); cursor: default; }
+  .steps li.now .n { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+  .steps .say { font-size: 14.5px; line-height: 1.45; }
+  .steps li.now .say { font: 500 16.5px/1.4 var(--serif); }
+  .steps .say code { font: 600 12.5px var(--mono); }
+  .steps .where { font: 11.5px var(--mono); color: var(--ink-3); margin-top: 3px; overflow-wrap: anywhere; }
+  .steps .part { font-weight: 600; color: var(--ink-2); }
+  pre.code { grid-column: 1 / -1; margin: 6px 0 2px; background: var(--code); border-radius: 4px; padding: 8px 0; font: 12px/1.55 var(--mono); overflow-x: auto; color: var(--ink); }
+  pre.code .ln { display: grid; grid-template-columns: 38px 1fr; padding-right: 12px; }
+  pre.code .ln span:first-child { color: var(--ink-3); text-align: right; padding-right: 10px; user-select: none; }
+  pre.code .ln.hit { background: var(--sheet); box-shadow: inset 3px 0 0 var(--signal); }
+  pre.code .ln.hit span:first-child { color: var(--signal); font-weight: 700; }
+  .story .keys { padding: 9px 16px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); }
+  kbd { font: 600 11px var(--mono); border: 1px solid var(--rule-2); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--paper); }
+  .story .none { padding: 16px; color: var(--ink-2); font-size: 14px; }
 
-  .enclosure { fill: none; stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 16 4 2 4; }
-  .enclosure-tab rect { fill: var(--sheet); stroke: var(--ink-2); stroke-width: 1.2; }
-  .enclosure-tab text { font: 600 10.5px var(--mono); fill: var(--ink); letter-spacing: .09em; }
-  .enclosure-tab { cursor: pointer; }
-  .enclosure-tab.selected rect { stroke-width: 2.4; stroke: var(--ink); }
-
-  .tb-line { stroke: var(--ink); stroke-width: .8; }
-  .tb-label { font: 500 9px var(--mono); fill: var(--ink-3); letter-spacing: .1em; }
-  .tb-value { font: 600 12.5px var(--sans); fill: var(--ink); }
-  .legend text { font: 400 12px var(--sans); fill: var(--ink-2); }
-
-  /* ---------- Side panel: the decision behind a part ---------- */
-  .panel { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; padding: 20px 22px 22px; position: sticky; top: 16px; }
-  .panel .kicker { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; }
-  .panel h2 { font: 600 22px/1.25 var(--serif); margin: 6px 0 4px; }
-  .panel .role { color: var(--ink-2); margin: 0 0 16px; }
-  .panel h3 { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; margin: 22px 0 8px; }
-  .panel .close { position: absolute; top: 14px; right: 14px; }
-  .panel p { margin: 0 0 10px; }
-  .panel .q2 { margin: 0 0 14px; }
-  .panel .q2 strong { font-family: var(--serif); font-size: 16.5px; display: block; margin-bottom: 2px; }
-  .panel .q2 span { color: var(--ink-2); }
-
-  /* The fork, large: the trunk, the branch you took (solid) and the ones you passed on (dashed). */
+  /* ---------- Drawer: the decision behind one part ---------- */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(400px, 94vw); z-index: 15; background: var(--sheet); border-left: 1.5px solid var(--ink); padding: 22px 24px 30px; overflow-y: auto; transform: translateX(102%); transition: transform .22s ease-out; visibility: hidden; }
+  .drawer.open { transform: none; visibility: visible; }
+  .drawer h2 { font: 600 24px/1.25 var(--serif); margin: 6px 0 4px; }
+  .drawer .role { color: var(--ink-2); margin: 0 0 6px; }
+  .drawer h3 { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; margin: 22px 0 8px; }
+  .drawer .close { position: absolute; top: 16px; right: 16px; }
+  .drawer p { margin: 0 0 10px; }
   .fork { list-style: none; margin: 4px 0 0 7px; padding: 0; position: relative; }
   .fork::before { content: ""; position: absolute; left: -7px; top: -8px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); }
   .fork li { position: relative; padding: 9px 0 0 44px; min-height: 36px; color: var(--ink-3); }
@@ -152,7 +175,6 @@
   .fork li.took { color: var(--ink); font: 600 17px/1.3 var(--serif); }
   .fork li.took::before { border-left: 2.6px solid var(--ink); border-bottom: 2.6px solid var(--ink); z-index: 1; }
   .fork li .n { font: 400 13px var(--sans); color: var(--ink-3); margin-left: 6px; }
-
   .status { display: inline-flex; align-items: center; gap: 7px; font: 600 12px var(--mono); padding: 3px 9px 3px 7px; border-radius: 4px; background: var(--rule); color: var(--ink-2); }
   .status i { width: 9px; height: 9px; border-radius: 50%; border: 1.4px dashed var(--ink-2); }
   .status.confirmed, .status.decided { background: var(--own-soft); color: var(--own); }
@@ -162,81 +184,34 @@
   .ask { font-size: 14px; color: var(--ink-2); }
   textarea { width: 100%; min-height: 88px; font: 15px/1.5 var(--sans); padding: 8px 10px; border: 1px solid var(--rule-2); border-radius: 6px; background: var(--paper); color: var(--ink); resize: vertical; }
   textarea:focus { outline: 2px solid var(--signal); outline-offset: -1px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
   .link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; font-size: 14px; color: var(--ink-2); }
   .link:hover { color: var(--ink); text-decoration-color: var(--ink); }
   .evidence { font-size: 14px; color: var(--ink-2); }
   .evidence code, .files code { font: 12.5px var(--mono); background: var(--code); padding: 1px 6px; border-radius: 3px; color: var(--ink); }
   .commit { margin-top: 8px; padding: 9px 11px; border: 1px dashed var(--rule-2); border-radius: 4px; font-size: 14px; }
   .commit .msg { font: 500 14px var(--serif); color: var(--ink); }
-  .commit .meta { font: 12px var(--mono); color: var(--ink-3); margin-top: 3px; }
+  .commit .meta { display: block; margin: 3px 0 0; font: 12px var(--mono); color: var(--ink-3); }
   .files { list-style: none; margin: 0; padding: 0; }
   .files li { margin: 5px 0; }
   .stepchips { display: flex; gap: 6px; flex-wrap: wrap; }
   .stepchip { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--signal); color: var(--signal); background: transparent; font: 700 11.5px var(--mono); cursor: pointer; padding: 0; }
   .stepchip:hover { background: var(--signal-soft); }
-  .tally { display: flex; gap: 4px; margin: 10px 0 6px; }
-  .tally i { width: 18px; height: 18px; border-radius: 50%; border: 1.4px dashed var(--ink-3); }
-  .tally i.on { border: 0; background: var(--own); }
-
-  /* ---------- The player ---------- */
-  .player { margin-top: 20px; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; }
-  .controls { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
-  .play { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--signal); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
-  :root[data-theme="dark"] .play { color: #1a0d05; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .play { color: #1a0d05; } }
-  .play svg { width: 18px; height: 18px; }
-  .play:disabled { opacity: .4; cursor: default; }
-  .tickets { display: flex; gap: 6px; flex-wrap: wrap; }
-  .ticket { font: 600 12.5px var(--mono); padding: 6px 11px 6px 9px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--paper); cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
-  .ticket b { font-weight: 700; color: var(--ink-3); }
-  .ticket[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .ticket[aria-pressed="true"] b { color: var(--signal); }
-  .counter { font: 600 13px var(--mono); color: var(--ink-2); white-space: nowrap; }
-  .speed { font: 600 12.5px var(--mono); }
-  .scrub { display: flex; gap: 4px; padding: 14px 18px 0; }
-  .scrub button { flex: 1; height: 30px; border: 0; background: none; padding: 0; cursor: pointer; position: relative; }
-  .scrub button::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 4px; border-radius: 2px; background: var(--rule); }
-  .scrub button.done::before { background: var(--signal); opacity: .45; }
-  .scrub button.now::before { background: var(--signal); height: 6px; top: 12px; }
-  .scrub button span { position: absolute; left: 0; top: -2px; font: 600 10px var(--mono); color: var(--ink-3); }
-  .scrub button.now span { color: var(--signal); }
-  .step { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 26px; padding: 16px 18px 20px; align-items: start; }
-  .say { display: grid; grid-template-columns: 34px 1fr; gap: 12px; }
-  .say .num { width: 34px; height: 34px; border-radius: 50%; background: var(--signal); color: #fff; font: 700 14px/34px var(--mono); text-align: center; }
-  :root[data-theme="dark"] .say .num { color: #1a0d05; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .say .num { color: #1a0d05; } }
-  .say .text { font: 500 20px/1.35 var(--serif); }
-  .say .text code { font: 600 16px var(--mono); }
-  .say .where { margin-top: 8px; font: 12.5px var(--mono); color: var(--ink-2); }
-  .say .where b { color: var(--ink); font-weight: 600; }
-  .say .partname { display: inline-block; margin-top: 10px; font: 600 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
-  pre.code { margin: 0; background: var(--code); border-radius: 4px; padding: 10px 0; font: 13px/1.6 var(--mono); overflow-x: auto; }
-  pre.code .ln { display: grid; grid-template-columns: 46px 1fr; padding-right: 14px; }
-  pre.code .ln span:first-child { color: var(--ink-3); text-align: right; padding-right: 14px; user-select: none; }
-  pre.code .ln.hit { background: var(--signal-soft); box-shadow: inset 3px 0 0 var(--signal); }
-  pre.code .ln.hit span:first-child { color: var(--signal); font-weight: 700; }
-  .hint { padding: 18px; color: var(--ink-2); display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; }
-  .hint .num { width: 34px; height: 34px; border-radius: 50%; border: 1.6px dashed var(--ink-3); }
-  .hint strong { color: var(--ink); font: 600 17px var(--serif); display: block; margin-bottom: 2px; }
-  kbd { font: 600 11.5px var(--mono); border: 1px solid var(--rule-2); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--paper); }
 
   .empty { text-align: center; padding: 80px 20px; color: var(--ink-2); max-width: 560px; margin: 0 auto; }
   .empty h1 { font: 600 26px var(--serif); color: var(--ink); }
   .loading { padding: 120px 0; text-align: center; font: 13px var(--mono); color: var(--ink-3); }
   .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(10px); background: var(--ink); color: var(--paper); padding: 9px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 20; }
   .toast.show { opacity: 1; transform: translateX(-50%); }
+  @media (prefers-reduced-motion: no-preference) { .first .colbody { animation: settle .45s ease-out backwards; } }
+  @keyframes settle { from { opacity: 0; } }
 
-  @media (max-width: 1060px) {
-    .stage { grid-template-columns: 1fr; }
-    .panel { position: static; }
-    .step { grid-template-columns: 1fr; }
+  @media (max-width: 1100px) {
+    .panes { grid-template-columns: 1fr; }
+    .story { position: static; max-height: none; }
   }
-  @media (max-width: 640px) {
-    .bar, main { padding-left: 14px; padding-right: 14px; }
-    .intro { flex-direction: column; align-items: flex-start; }
-  }
-  @media (prefers-reduced-motion: reduce) { .part.current .halo { animation: none; } * { transition: none !important; } }
+  @media (max-width: 640px) { .bar, main { padding-left: 14px; padding-right: 14px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -269,16 +244,15 @@ let selected = null;
 let flowIndex = 0;
 let step = -1;
 let playing = false;
-let speed = 1;
 let editing = false;
 let timer = null;
 let anim = null;
 
 const LANE = {
-  client: { name: "CLIENT", sub: "runs in the browser" },
-  server: { name: "SERVER", sub: "runs on your server" },
+  client: { name: "CLIENTS", sub: "who starts a request" },
+  server: { name: "YOUR SERVER", sub: "the code you wrote" },
   data: { name: "DATA", sub: "where data is kept" },
-  outside: { name: "OUTSIDE", sub: "other companies' services" },
+  outside: { name: "OUTSIDE", sub: "services you call" },
 };
 const STATUS_WORD = { inferred: "Inferred from your code", confirmed: "Confirmed by you", decided: "Decided with Forkpoint" };
 
@@ -326,58 +300,133 @@ async function load() {
 }
 
 // =====================================================================
-// Layout: columns for where code runs, parts stacked in each column.
+// Layout: four columns, one per place code runs. In a column, parts that belong together
+// share one card (a titled list); a part on its own is a one-line card. Nothing else is drawn.
 // =====================================================================
-const W = 920, PAD = 20, HEAD = 72, FOOT = 58, BOX_H = 82, GAP = 36;
+const PAD = 24, TOP = 70, CARD_W = 204, GAP = 64, GAP_IN = 34, ROW_H = 34, CARD_GAP = 18, SPLIT_AT = 15;
 const STACK = ["ui", "state", "auth", "api", "logic", "realtime", "orm", "db", "cache", "payments", "ai", "email", "files"];
 
-function computeLayout(m) {
-  const lanes = ["client", "server", "data", "outside"].filter((l) => m.nodes.some((n) => n.lane === l && n.kind !== "hosting"));
-  const colW = (W - PAD * 2) / Math.max(lanes.length, 1);
-  const boxW = Math.min(colW - 46, 200);
-  const cols = lanes.map((lane, i) => ({ lane, x: PAD + i * colW, w: colW, nodes: m.nodes.filter((n) => n.lane === lane && n.kind !== "hosting").sort((a, b) => STACK.indexOf(a.id) - STACK.indexOf(b.id)) }));
-  const tallest = Math.max(1, ...cols.map((c) => c.nodes.length));
-  const bodyH = Math.max(tallest * BOX_H + (tallest - 1) * GAP + 80, 300);
-  const H = HEAD + bodyH + FOOT;
-  const pos = {};
-  cols.forEach((c, ci) => {
-    const stackH = c.nodes.length * BOX_H + (c.nodes.length - 1) * GAP;
-    let y = HEAD + (bodyH - stackH) / 2;
-    c.nodes.forEach((n, i) => {
-      // Small stagger: a drawing, not a grid of cards.
-      const x = c.x + (c.w - boxW) / 2 + (ci % 2 ? 6 : -6);
-      pos[n.id] = { x, y, w: boxW, h: BOX_H, col: ci, idx: i, cx: x + boxW / 2, cy: y + BOX_H / 2 };
-      y += BOX_H + GAP;
-    });
-  });
-  const edges = m.edges.filter((e) => pos[e.from] && pos[e.to]).map((e, k) => ({ ...e, pts: route(pos[e.from], pos[e.to], k) }));
-  return { W, H, HEAD, bodyH, cols, pos, edges, colW };
+function wrap(s, max) {
+  const out = [];
+  let line = "";
+  for (const w of String(s).split(/\s+/)) {
+    if ((line + " " + w).trim().length > max && line) { out.push(line); line = w; } else line = (line + " " + w).trim();
+  }
+  if (line) out.push(line);
+  return out.length > 2 ? [out[0], clip(out.slice(1).join(" "), max)] : out;
 }
 
-function route(a, b, k) {
-  if (a.col === b.col) {
-    const [top, bot] = a.y < b.y ? [a, b] : [b, a];
-    let pts;
-    if (Math.abs(a.idx - b.idx) === 1) pts = [[top.cx, top.y + top.h], [bot.cx, bot.y]];
-    else {
-      const gx = Math.max(top.x + top.w, bot.x + bot.w) + 16 + (k % 3) * 6;
-      pts = [[top.x + top.w, top.cy], [gx, top.cy], [gx, bot.cy], [bot.x + bot.w, bot.cy]];
+function computeLayout(m) {
+  const order = (n) => (STACK.includes(n.id) ? STACK.indexOf(n.id) : 100);
+  const drawn = m.nodes.filter((n) => n.kind !== "hosting");
+  const lanes = ["client", "server", "data", "outside"].filter((l) => drawn.some((n) => n.lane === l));
+  const groupOf = Object.fromEntries((m.groups || []).map((g) => [g.id, g]));
+  const cols = [];
+  const bands = [];
+  const cards = [];
+  const pos = {};
+  let x = PAD;
+  lanes.forEach((lane, li) => {
+    if (li) x += GAP;
+    const nodes = drawn.filter((n) => n.lane === lane);
+    if (m.source !== "ai") nodes.sort((a, b) => order(a) - order(b));
+    const units = [];
+    for (const n of nodes) {
+      const g = n.group && groupOf[n.group];
+      const u = g && units.find((u) => u.group === g);
+      if (u) u.nodes.push(n); else units.push({ group: g || null, nodes: [n] });
     }
-    return a === top ? pts : pts.reverse();
+    for (const u of units) {
+      u.note = u.group?.note ? wrap(u.group.note, 30) : [];
+      u.head = u.group ? 34 + u.note.length * 16 : 0;
+      u.h = u.head + u.nodes.length * ROW_H;
+    }
+    // A very long column splits in two, keeping reading order.
+    const total = units.reduce((s, u) => s + u.h + CARD_GAP, 0);
+    const split = nodes.length > SPLIT_AT && units.length > 1;
+    const subs = split ? [[], []] : [units];
+    if (split) { let acc = 0; for (const u of units) { (acc + u.h / 2 < total / 2 ? subs[0] : subs[1]).push(u); acc += u.h + CARD_GAP; } }
+    const first = cols.length;
+    subs.forEach((list, si) => {
+      if (si) x += GAP_IN;
+      const ci = cols.length;
+      let y = TOP + (lane === "server" && m.nodes.some((n) => n.kind === "hosting") ? 26 : 0);
+      for (const u of list) {
+        const card = { x, y, w: CARD_W, h: u.h, group: u.group, note: u.note, col: ci };
+        cards.push(card);
+        u.nodes.forEach((n, i) => {
+          const ry = y + u.head + i * ROW_H;
+          pos[n.id] = { x, y: ry, w: CARD_W, h: ROW_H, col: ci, cy: ry + ROW_H / 2, card };
+        });
+        y += u.h + CARD_GAP;
+      }
+      cols.push({ lane, x, bottom: y - CARD_GAP });
+      x += CARD_W;
+    });
+    bands.push({ lane, x: cols[first].x, w: x - cols[first].x });
+  });
+  const W = x + PAD;
+  const L = { W, cols, bands, cards, pos };
+  L.H = Math.max(240, ...cols.map((c) => c.bottom)) + 34;
+  L.hops = routeFlow(L);
+  L.H = Math.max(L.H, L.hops.lowest + 24);
+  return L;
+}
+
+/** The lines of the request you're following: one per hop between two different parts.
+ *  Lines leave a row from its side, turn in the gap between columns, and enter the other row. */
+function routeFlow(L) {
+  const { pos, cols, cards } = L;
+  const f = model.flows[flowIndex];
+  const pairs = [];
+  if (f) for (let i = 1; i < f.steps.length; i++) pairs.push([f.steps[i - 1].node, f.steps[i].node, i]);
+  else for (const e of model.edges) pairs.push([e.from, e.to, -1]);
+  const used = {};
+  const slot = (k) => ((used[k] = (used[k] || 0) + 1) - 1);
+  const off = (k) => { const n = slot(k) % 5; return (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 6; };
+  const gapX = (ci) => (cols[ci].x + CARD_W + (cols[ci + 1] ? cols[ci + 1].x : cols[ci].x + CARD_W + GAP)) / 2;
+  const blocked = (c0, c1) => cards.filter((k) => k.col > c0 && k.col < c1).map((k) => [k.y - 10, k.y + k.h + 10]);
+  let lowest = 0;
+  const free = (c0, c1, want) => {
+    const busy = blocked(c0, c1);
+    if (!busy.length) return want;
+    for (let d = 0; d < 1200; d += 4) for (const y of [want + d, want - d]) if (y > TOP - 30 && !busy.some(([s, t]) => y > s && y < t)) return y;
+    return Math.max(...busy.map((b) => b[1])) + 14;
+  };
+  const hops = [];
+  for (const [from, to, i] of pairs) {
+    const a = pos[from], b = pos[to];
+    if (!a || !b || from === to) continue;
+    let pts;
+    if (a.col === b.col) {
+      // Same column: a small loop in the gutter on the right.
+      const gx = a.x + CARD_W + 12 + Math.abs(off("s" + a.col)) + 2;
+      pts = [[a.x + CARD_W, a.cy], [gx, a.cy], [gx, b.cy], [b.x + CARD_W, b.cy]];
+    } else {
+      const right = a.col < b.col;
+      const [c0, c1] = right ? [a.col, b.col] : [b.col, a.col];
+      const sx = right ? a.x + CARD_W : a.x, ex = right ? b.x : b.x + CARD_W;
+      if (c1 - c0 === 1) {
+        const gx = gapX(c0) + off("g" + c0);
+        pts = [[sx, a.cy], [gx, a.cy], [gx, b.cy], [ex, b.cy]];
+      } else {
+        const g1 = gapX(right ? a.col : a.col - 1) + off("g" + (right ? a.col : a.col - 1));
+        const g2 = gapX(right ? b.col - 1 : b.col) + off("g" + (right ? b.col - 1 : b.col));
+        // Prefer running straight across at either row's height; else find a free gap near the middle.
+        const clear = (y) => !blocked(c0, c1).some(([s, t]) => y > s && y < t);
+        const yc = clear(b.cy) ? b.cy : clear(a.cy) ? a.cy : free(c0, c1, (a.cy + b.cy) / 2) + off("y" + c0 + "-" + c1);
+        lowest = Math.max(lowest, yc);
+        pts = [[sx, a.cy], [g1, a.cy], [g1, yc], [g2, yc], [g2, b.cy], [ex, b.cy]];
+      }
+    }
+    hops.push({ i, from, to, pts });
   }
-  const [l, r] = a.col < b.col ? [a, b] : [b, a];
-  const sx = l.x + l.w, ex = r.x;
-  let pts;
-  if (Math.abs(l.cy - r.cy) < 2) pts = [[sx, l.cy], [ex, r.cy]];
-  else {
-    const mid = sx + (ex - sx) * 0.5;
-    pts = [[sx, l.cy], [mid, l.cy], [mid, r.cy], [ex, r.cy]];
-  }
-  return a === l ? pts : pts.reverse();
+  hops.lowest = lowest;
+  return hops;
 }
 
 /** Orthogonal polyline with rounded corners. */
-function roundPath(pts, r = 10) {
+function roundPath(pts, r = 8) {
   const p = pts.filter((q, i) => i === 0 || q[0] !== pts[i - 1][0] || q[1] !== pts[i - 1][1]);
   if (p.length < 2) return "";
   let d = `M${p[0][0]},${p[0][1]}`;
@@ -394,25 +443,6 @@ function roundPath(pts, r = 10) {
   return d + ` L${last[0]},${last[1]}`;
 }
 
-/** The way a request travels from one part to another: along the pipes, through any parts between. */
-function travelPoints(from, to) {
-  if (from === to || !layout.pos[from] || !layout.pos[to]) return null;
-  const adj = {};
-  for (const e of layout.edges) { (adj[e.from] ||= []).push(e.to); (adj[e.to] ||= []).push(e.from); }
-  const prev = { [from]: null }; const queue = [from];
-  while (queue.length) { const n = queue.shift(); if (n === to) break; for (const x of adj[n] || []) if (!(x in prev)) { prev[x] = n; queue.push(x); } }
-  if (!(to in prev)) return [[layout.pos[from].cx, layout.pos[from].cy], [layout.pos[to].cx, layout.pos[to].cy]];
-  const hops = []; for (let n = to; n !== null; n = prev[n]) hops.unshift(n);
-  const pts = [[layout.pos[from].cx, layout.pos[from].cy]];
-  for (let i = 0; i < hops.length - 1; i++) {
-    const a = hops[i], b = hops[i + 1];
-    const e = layout.edges.find((e) => e.from === a && e.to === b) || layout.edges.find((e) => e.from === b && e.to === a);
-    const seg = e.from === a ? e.pts : [...e.pts].reverse();
-    pts.push(...seg, [layout.pos[b].cx, layout.pos[b].cy]);
-  }
-  return pts;
-}
-
 // =====================================================================
 // Drawing
 // =====================================================================
@@ -423,116 +453,69 @@ const el = (tag, attrs = {}, parent) => {
   return n;
 };
 const txt = (parent, x, y, cls, s, extra = {}) => { const t = el("text", { x, y, class: cls, ...extra }, parent); t.textContent = s; return t; };
-const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+
+/** The fork glyph: a trunk that splits. Grey while the reason is a guess, green once it's yours. */
+function glyph(parent, x, y, status) {
+  const g = el("g", { class: "glyph " + (status || "inferred"), transform: `translate(${x},${y})` }, parent);
+  el("path", { d: "M0 6 V1 M0 1 L-4.5 -5 M0 1 L4.5 -5" }, g);
+  el("circle", { cx: 0, cy: 6.5, r: 1.9 }, g);
+  return g;
+}
 
 function drawMap() {
   const svg = document.getElementById("map");
   svg.innerHTML = "";
-  const { W, H, cols, pos, edges } = layout;
+  const { W, H, bands, pos, cards } = layout;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const defs = el("defs", {}, svg);
-  const pat = el("pattern", { id: "hatch", width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
-  el("line", { x1: 0, y1: 0, x2: 0, y2: 7, class: "hatch-line" }, pat);
+  svg.style.maxWidth = W * 1.12 + "px";
+  svg.style.minWidth = W * 0.7 + "px";
+  el("rect", { x: 0, y: 0, width: W, height: H, fill: "var(--sheet)" }, svg);
 
-  el("rect", { x: 0, y: 0, width: W, height: H, fill: "var(--sheet)", class: "bg" }, svg);
-  // Column bands: data is drawn hatched, like a cut section; the outside world sits past a property line.
-  cols.forEach((c, i) => {
-    if (c.lane === "data") el("rect", { x: c.x, y: layout.HEAD - 8, width: c.w, height: layout.bodyH + 8, fill: "url(#hatch)" }, svg);
-    if (i > 0) el("line", { x1: c.x, y1: 14, x2: c.x, y2: H - FOOT + 4, class: "col-rule" + (c.lane === "outside" ? " property" : "") }, svg);
-    txt(svg, c.x + 18, 34, "col-no", String(i + 1).padStart(2, "0"));
-    txt(svg, c.x + 44, 34, "col-name", LANE[c.lane].name);
-    txt(svg, c.x + 18, 54, "col-sub", LANE[c.lane].sub);
-  });
-  el("line", { x1: PAD, y1: layout.HEAD - 8, x2: W - PAD, y2: layout.HEAD - 8, class: "col-rule" }, svg);
-
-  // Hosting: a boundary drawn around the code it runs.
+  for (const b of bands) {
+    txt(svg, b.x, 30, "col-name", LANE[b.lane].name);
+    txt(svg, b.x, 48, "col-sub", LANE[b.lane].sub);
+    el("line", { x1: b.x, y1: 58, x2: b.x + b.w, y2: 58, class: "col-rule" }, svg);
+  }
   const host = model.nodes.find((n) => n.kind === "hosting");
-  if (host) {
-    const around = cols.filter((c) => c.lane === "server" || (c.lane === "client" && /vercel|netlify/i.test(host.label)));
-    if (around.length) {
-      const x0 = Math.min(...around.map((c) => c.x)) + 8, x1 = Math.max(...around.map((c) => c.x + c.w)) - 8;
-      const y0 = layout.HEAD + 2, y1 = layout.HEAD + layout.bodyH - 14;
-      el("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 6, class: "enclosure" }, svg);
-      const label = `RUNS ON ${host.label.toUpperCase()}`;
-      const tw = label.length * 7.2 + 40;
-      const g = el("g", { class: "enclosure-tab" + (selected === host.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": `Hosting: ${host.label}. Show the decision.`, "data-node": host.id }, svg);
-      el("rect", { x: x0 + 18, y: y1 - 11, width: tw, height: 22, rx: 3 }, g);
-      mark(g, x0 + 32, y1, host.fork?.status, 4);
-      txt(g, x0 + 44, y1 + 4, "", label);
+  const sb = bands.find((b) => b.lane === "server");
+  if (host && sb) {
+    const g = el("g", { class: "host", tabindex: 0, role: "button", "data-node": host.id, "aria-label": `Runs on ${host.label}. Show the decision.` }, svg);
+    txt(g, sb.x, TOP + 10, "", "Runs on " + host.label);
+    if (host.fork) glyph(g, sb.x + ("Runs on " + host.label).length * 7 + 12, TOP + 4, host.fork.status);
+  }
+
+  el("g", { id: "wires" }, svg);
+  const body = el("g", { class: "colbody" }, svg);
+  for (const c of cards) {
+    el("rect", { x: c.x, y: c.y, width: c.w, height: c.h, rx: 6, class: "card" }, body);
+    if (c.group) {
+      txt(body, c.x + 12, c.y + 22, "card-head", clip(c.group.label, 24));
+      c.note.forEach((line, i) => txt(body, c.x + 12, c.y + 40 + i * 16, "card-note", line));
+      el("line", { x1: c.x, y1: c.y + 34 + c.note.length * 16 - 0.5, x2: c.x + c.w, y2: c.y + 34 + c.note.length * 16 - 0.5, class: "card-rule" }, body);
     }
   }
-
-  // Pipes, then the request's trail, then the packet, then the parts on top.
-  const pipes = el("g", {}, svg);
-  for (const e of edges) {
-    el("path", { d: roundPath(e.pts), class: "pipe", pathLength: 1 }, pipes);
-    const [ex, ey] = e.pts[e.pts.length - 1], [px, py] = e.pts[e.pts.length - 2];
-    const ang = Math.atan2(ey - py, ex - px);
-    const s = 6;
-    el("path", { d: `M${ex},${ey} L${ex - s * Math.cos(ang - 0.45)},${ey - s * Math.sin(ang - 0.45)} L${ex - s * Math.cos(ang + 0.45)},${ey - s * Math.sin(ang + 0.45)}Z`, class: "pipe-end" }, pipes);
-    el("circle", { cx: e.pts[0][0], cy: e.pts[0][1], r: 2.6, class: "pipe-end" }, pipes);
-  }
-  el("g", { id: "trail" }, svg);
-  const packet = el("g", { id: "packet", style: "display:none" }, svg);
-  el("circle", { r: 11, class: "packet-ring" }, packet);
-  el("circle", { r: 5.5, class: "packet" }, packet);
-
-  const parts = el("g", { id: "parts" }, svg);
   for (const n of model.nodes) {
     const p = pos[n.id];
     if (!p) continue;
-    const g = el("g", { class: "part" + (n.fork ? "" : " plain"), transform: `translate(${p.x},${p.y})`, tabindex: 0, role: "button", "data-node": n.id, "aria-label": `${n.label}. ${n.role}.${n.fork ? ` Chosen over ${n.fork.alternatives.join(", ")}.` : ""} Show details.` }, parts);
-    el("rect", { x: -6, y: -6, width: p.w + 12, height: p.h + 12, class: "halo" }, g);
-    el("rect", { width: p.w, height: p.h, class: "frame" }, g);
-    el("rect", { width: 4, height: p.h, class: "tab" }, g);
-    txt(g, 16, 21, "q", clip((n.fork?.question || "Your code").toUpperCase(), Math.floor((p.w - 44) / 7.6)));
-    txt(g, 16, 45, "name", clip(n.label, 19));
-    if (n.fork) {
-      // A tiny fork: the solid stem is what you took, the dashed branch is what you passed on.
-      el("path", { d: "M16 63 h9", class: "over-line" }, g);
-      el("path", { d: "M16 63 q6 0 9 -6", class: "over-line alt" }, g);
-      el("circle", { cx: 16, cy: 63, r: 2.2, class: "over-dot" }, g);
-      txt(g, 31, 67, "over", clip("over " + n.fork.alternatives.join(", "), Math.floor((p.w - 40) / 6.4)));
-      mark(g, p.w - 14, 16, n.fork.status, 5);
-    } else {
-      txt(g, 16, 67, "over", clip(n.fileCount ? `${n.fileCount} file${n.fileCount === 1 ? "" : "s"}` : n.role, 30));
-    }
-    el("g", { class: "badges" }, g);
+    const first = p.y === p.card.y, last = p.y + ROW_H === p.card.y + p.card.h;
+    const g = el("g", { class: "row", tabindex: 0, role: "button", "data-node": n.id, "aria-label": `${n.label}: ${n.role}. Show details.` }, body);
+    el("title", {}, g).textContent = `${n.label}: ${n.role}`;
+    el("rect", { x: p.x + 1, y: p.y + (first ? 1 : 0), width: CARD_W - 2, height: ROW_H - (first ? 1 : 0) - (last ? 1 : 0), rx: first || last ? 5 : 0, class: "hit" }, g);
+    el("rect", { x: p.x, y: p.y + 6, width: 3, height: ROW_H - 12, rx: 1.5, class: "bar" }, g);
+    txt(g, p.x + 14, p.y + 22, "name", clip(n.label, 22));
+    el("g", { class: "nums" }, g);
+    if (n.fork) glyph(g, p.x + CARD_W - 16, p.y + 16, n.fork.status);
   }
 
-  // Title block and legend: the sheet explains itself, also when exported as an image.
-  const fy = H - FOOT + 4;
-  el("line", { x1: PAD, y1: fy, x2: W - PAD, y2: fy, class: "tb-line" }, svg);
-  const lg = el("g", { class: "legend" }, svg);
-  mark(lg, PAD + 14, fy + 26, "inferred", 5); txt(lg, PAD + 26, fy + 30, "", "inferred from code");
-  mark(lg, PAD + 160, fy + 26, "confirmed", 5); txt(lg, PAD + 172, fy + 30, "", "confirmed by you");
-  el("path", { d: `M${PAD + 296} ${fy + 26} h16`, class: "pipe" }, lg); txt(lg, PAD + 318, fy + 30, "", "calls");
-  const cells = [["PROJECT", model.project.name], ["SHEET", "How it works"], ["DRAWN", new Date(model.generatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })], ["BY", "forkpoint explain"]];
-  let cx = W - PAD;
-  for (const [label, value] of cells.reverse()) {
-    const w = Math.max(86, value.length * 7.4 + 24);
-    cx -= w;
-    el("line", { x1: cx, y1: fy, x2: cx, y2: H - 12, class: "tb-line" }, svg);
-    txt(svg, cx + 10, fy + 18, "tb-label", label);
-    txt(svg, cx + 10, fy + 37, "tb-value", clip(value, 26));
-  }
-  // The sheet border with zone ticks, like a drawing.
-  el("rect", { x: 6, y: 6, width: W - 12, height: H - 12, class: "border-outer" }, svg);
-  el("rect", { x: 11, y: 11, width: W - 22, height: H - 22, class: "border-inner" }, svg);
-  cols.forEach((c, i) => {
-    if (i > 0) { el("line", { x1: c.x, y1: 6, x2: c.x, y2: 11, class: "tick" }, svg); el("line", { x1: c.x, y1: H - 11, x2: c.x, y2: H - 6, class: "tick" }, svg); }
-  });
+  const packet = el("g", { id: "packet", style: "display:none" }, svg);
+  el("circle", { r: 10, class: "packet-ring" }, packet);
+  el("circle", { r: 5, class: "packet" }, packet);
 
   svg.querySelectorAll("[data-node]").forEach((g) => {
     g.addEventListener("click", () => select(g.dataset.node));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); select(g.dataset.node); } });
   });
-}
-
-function mark(parent, x, y, status, r) {
-  if (status === "confirmed") el("circle", { cx: x, cy: y, r, class: "mark-confirmed" }, parent);
-  else if (status === "decided") { el("circle", { cx: x, cy: y, r: r + 2.5, class: "mark-decided-ring" }, parent); el("circle", { cx: x, cy: y, r, class: "mark-decided" }, parent); }
-  else if (status === "inferred") el("circle", { cx: x, cy: y, r, class: "mark-inferred" }, parent);
 }
 
 // =====================================================================
@@ -544,47 +527,47 @@ function paintFlow(animateLast) {
   const svg = document.getElementById("map");
   if (!svg) return;
   const f = flow();
-  const trail = svg.querySelector("#trail");
+  const wires = svg.querySelector("#wires");
   const packet = svg.querySelector("#packet");
-  trail.innerHTML = "";
+  wires.innerHTML = "";
   cancelAnimationFrame(anim);
+  packet.style.display = "none";
   const current = f && step >= 0 ? f.steps[step].node : null;
-  svg.querySelectorAll(".part").forEach((g) => {
+  const inFlow = new Set(f ? f.steps.map((s) => s.node) : []);
+  svg.querySelectorAll(".row").forEach((g) => {
     const id = g.dataset.node;
+    const seen = f ? f.steps.map((s, i) => (s.node === id && i <= step ? i + 1 : 0)).filter(Boolean) : [];
     g.classList.toggle("current", id === current);
+    g.classList.toggle("visited", seen.length > 0 && id !== current);
     g.classList.toggle("selected", id === selected);
-    g.classList.toggle("dim", !!f && step >= 0 && !f.steps.some((s) => s.node === id));
-    const badges = g.querySelector(".badges");
-    badges.innerHTML = "";
-    if (!f || step < 0) return;
-    const nums = f.steps.map((s, i) => (s.node === id && i <= step ? i + 1 : 0)).filter(Boolean);
-    const shown = nums.length > 5 ? [...nums.slice(0, 4), "+" + (nums.length - 4)] : nums;
-    const w = layout.pos[id].w;
-    shown.forEach((n, i) => {
-      const b = el("g", { class: "badge", transform: `translate(${w - 14 - (shown.length - 1 - i) * 23},${layout.pos[id].h})` }, badges);
-      el("circle", { r: 10.5 }, b);
-      txt(b, 0, 4, "", String(n));
-    });
+    g.classList.toggle("off", !!f && step >= 0 && !inFlow.has(id));
+    const nums = g.querySelector(".nums");
+    nums.innerHTML = "";
+    if (!seen.length) return;
+    // The latest step at this part, as a small number, so you can see where the request has been.
+    const p = layout.pos[id];
+    const k = String(seen[seen.length - 1]);
+    const right = model.nodes.find((n) => n.id === id)?.fork ? 34 : 14;
+    const b = el("g", { class: "num", transform: `translate(${p.x + CARD_W - right - 6},${p.cy})` }, nums);
+    el("rect", { x: k.length > 1 ? -12 : -9, y: -9, width: k.length > 1 ? 24 : 18, height: 18, rx: 9 }, b);
+    txt(b, 0, 3.8, "", k);
   });
-  svg.querySelectorAll(".enclosure-tab").forEach((g) => g.classList.toggle("selected", g.dataset.node === selected));
-  if (!f || step < 0) { packet.style.display = "none"; return; }
-  for (let i = 1; i <= step; i++) {
-    const pts = travelPoints(f.steps[i - 1].node, f.steps[i].node);
-    if (!pts) continue;
-    const path = el("path", { d: roundPath(pts), class: "trail" }, trail);
-    if (i === step && animateLast && !reduced) animateAlong(path, packet);
-  }
-  if (!(animateLast && !reduced && step > 0 && travelPoints(f.steps[step - 1].node, f.steps[step].node))) {
-    const p = layout.pos[current];
-    packet.style.display = "";
-    packet.setAttribute("transform", `translate(${p.cx},${p.y + p.h})`);
-    packet.style.display = "none";
+  svg.querySelector(".host")?.classList.toggle("selected", selected === svg.querySelector(".host").dataset.node);
+  for (const h of layout.hops) {
+    // Only the hop being taken now and the two before it are drawn; the story list holds the rest.
+    const state = !f ? "plain" : h.i === step ? "now" : h.i < step && h.i >= step - 2 ? "done" : null;
+    if (!state) continue;
+    const path = el("path", { d: roundPath(h.pts), class: "wire " + state }, wires);
+    const [ex, ey] = h.pts[h.pts.length - 1], [px] = h.pts[h.pts.length - 2];
+    const dir = ex > px ? 1 : -1;
+    el("path", { d: `M${ex},${ey} l${-7 * dir},-4.2 l0,8.4z`, class: "tip " + state }, wires);
+    if (state === "now" && animateLast && !reduced) animateAlong(path, packet);
   }
 }
 
 function animateAlong(path, packet) {
   const len = path.getTotalLength();
-  const dur = Math.min(1400, 380 + len * 1.1) / speed;
+  const dur = Math.min(1200, 360 + len * 1.1);
   path.style.strokeDasharray = `${len}`;
   path.style.strokeDashoffset = `${len}`;
   packet.style.display = "";
@@ -606,8 +589,7 @@ function go(to, animate) {
   if (!f) return;
   step = Math.max(-1, Math.min(f.steps.length - 1, to));
   paintFlow(animate);
-  renderControls();
-  renderStep();
+  renderStory();
   if (selected) renderPanel();
 }
 
@@ -616,78 +598,79 @@ function play() {
   if (!f) return;
   if (step >= f.steps.length - 1) step = -1;
   playing = true;
-  renderControls();
   const tick = () => {
     if (!playing) return;
-    if (step >= f.steps.length - 1) { playing = false; renderControls(); return; }
+    if (step >= f.steps.length - 1) { playing = false; renderStory(); return; }
     go(step + 1, true);
-    timer = setTimeout(tick, 2300 / speed);
+    timer = setTimeout(tick, 2600);
   };
   tick();
 }
-function pause() { playing = false; clearTimeout(timer); renderControls(); }
+function pause() { playing = false; clearTimeout(timer); renderStory(); }
+
+function pickFlow(i) {
+  pause();
+  flowIndex = i;
+  step = -1;
+  layout = computeLayout(model);
+  drawMap();
+  paintFlow(false);
+  renderStory();
+}
 
 const PLAY_ICON = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>`;
 const PAUSE_ICON = `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5.5" y="4" width="4.5" height="16" rx="1"/><rect x="14" y="4" width="4.5" height="16" rx="1"/></svg>`;
+const flowName = (fl) => fl.title || `${fl.method || ""} ${fl.path || ""}`.trim();
 
-function renderControls() {
-  const box = document.getElementById("controls");
+/** The story: the same request in words, one numbered step per line. The current one opens to show its code. */
+function renderStory() {
+  const box = document.getElementById("story");
   if (!box) return;
   const f = flow();
-  box.innerHTML = `
-    <button class="play" id="play" type="button" ${f ? "" : "disabled"} aria-label="${playing ? "Pause" : "Play the request"}">${playing ? PAUSE_ICON : PLAY_ICON}</button>
-    <div>
-      <div class="tickets" role="group" aria-label="Request to play">
-        ${model.flows.map((fl, i) => `<button class="ticket" type="button" data-flow="${i}" aria-pressed="${i === flowIndex}"><b>${esc(fl.method)}</b>${esc(fl.path)}</button>`).join("")}
-      </div>
-    </div>
-    <span class="spacer"></span>
-    ${f ? `<span class="counter">${step < 0 ? "Ready" : `Step ${step + 1} of ${f.steps.length}`}</span>
-    <button class="btn speed" id="speed" type="button" title="Speed">${speed}×</button>
-    <button class="btn" id="restart" type="button" ${step < 0 ? "disabled" : ""}>Reset</button>` : ""}`;
-  box.querySelector("#play").onclick = () => (playing ? pause() : play());
-  box.querySelectorAll("[data-flow]").forEach((b) => (b.onclick = () => { pause(); flowIndex = Number(b.dataset.flow); step = -1; paintFlow(); renderPlayer(); }));
-  const sp = box.querySelector("#speed");
-  if (sp) sp.onclick = () => { speed = speed === 1 ? 1.5 : speed === 1.5 ? 0.6 : 1; renderControls(); };
-  const rs = box.querySelector("#restart");
-  if (rs) rs.onclick = () => { pause(); go(-1); renderControls(); };
-}
-
-function renderStep() {
-  const f = flow();
-  const scrub = document.getElementById("scrub");
-  const card = document.getElementById("stepcard");
-  if (!scrub || !card) return;
   if (!f) {
-    scrub.innerHTML = "";
-    card.innerHTML = `<div class="hint"><span class="num"></span><div><strong>No request to play yet</strong>Forkpoint looks for HTTP routes (Express, Fastify, Next.js route handlers, FastAPI, Flask…) and could not find one here. The map above still shows what the project is made of.</div></div>`;
+    box.innerHTML = `<div class="top"><div class="kicker">Follow a request</div></div><p class="none">No request to follow yet. Ask the AI assistant in your editor: <q>${ASK}</q>. It reads the code and writes the steps a request takes.</p>`;
     return;
   }
-  scrub.innerHTML = f.steps.map((s, i) => `<button type="button" data-step="${i}" class="${i < step ? "done" : i === step ? "now" : ""}" aria-label="Step ${i + 1}: ${esc(s.say.replace(/`/g, ""))}"><span>${i + 1}</span></button>`).join("");
-  scrub.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => { pause(); go(Number(b.dataset.step), true); renderControls(); }));
-  if (step < 0) {
-    card.innerHTML = `<div class="hint"><span class="num"></span><div><strong>Walk an interviewer through ${esc(f.title)}</strong>Press play and follow the orange dot. Each part lights up with the exact file and line. Say each step out loud as it appears: that is your answer to "how does it work?". Keys: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> step.</div></div>`;
-    return;
-  }
-  const s = f.steps[step];
-  const node = model.nodes.find((n) => n.id === s.node);
-  const code = s.code.lines.map((l, i) => { const n = s.code.start + i; return `<span class="ln${n === s.line ? " hit" : ""}"><span>${n}</span><span>${esc(l) || " "}</span></span>`; }).join("");
-  card.innerHTML = `
-    <div class="say">
-      <span class="num">${step + 1}</span>
-      <div>
-        <div class="text">${ticks(s.say)}</div>
-        <div class="where"><b>${esc(s.file)}</b> : ${s.line}</div>
-        ${node ? `<span class="partname">${esc(node.label)} · ${esc(LANE[node.lane].name.toLowerCase())}</span>` : ""}
+  const kept = box.querySelector("#steps")?.scrollTop || 0;
+  box.innerHTML = `
+    <div class="top">
+      <div class="kicker">Follow a request</div>
+      ${model.flows.length > 1
+        ? `<select id="flow" aria-label="Request to follow">${model.flows.map((fl, i) => `<option value="${i}" ${i === flowIndex ? "selected" : ""}>${esc(flowName(fl))}</option>`).join("")}</select>`
+        : `<div class="flowname">${esc(flowName(f))}</div>`}
+      ${f.trigger ? `<p class="trigger">Starts when ${esc(f.trigger[0].toLowerCase() + f.trigger.slice(1).replace(/\.$/, ""))}.</p>` : ""}
+      <div class="controls">
+        <button class="play" id="play" type="button" aria-label="${playing ? "Pause" : "Play the request"}">${playing ? PAUSE_ICON : PLAY_ICON}</button>
+        <span class="counter">${step < 0 ? `${f.steps.length} steps` : `Step ${step + 1} of ${f.steps.length}`}</span>
+        <button class="btn iconbtn" id="prev" type="button" aria-label="Previous step" ${step < 0 ? "disabled" : ""}>←</button>
+        <button class="btn iconbtn" id="next-step" type="button" aria-label="Next step" ${step >= f.steps.length - 1 ? "disabled" : ""}>→</button>
       </div>
     </div>
-    <pre class="code" aria-label="Code at ${esc(s.file)} line ${s.line}">${code}</pre>`;
+    <ol class="steps" id="steps">${f.steps.map((s, i) => `
+      <li class="${i < step ? "done" : i === step ? "now" : ""}" data-step="${i}">
+        <span class="n">${i + 1}</span>
+        <div><div class="say">${ticks(s.say)}</div><div class="where">${esc(s.file)}:${s.line}</div></div>
+        ${i === step ? `<pre class="code" aria-label="Code at ${esc(s.file)} line ${s.line}">${s.code.lines.map((l, j) => { const n = s.code.start + j; return `<span class="ln${n === s.line ? " hit" : ""}"><span>${n}</span><span>${esc(l) || " "}</span></span>`; }).join("")}</pre>` : ""}
+      </li>`).join("")}
+    </ol>
+    <div class="keys"><kbd>Space</kbd> play · <kbd>←</kbd> <kbd>→</kbd> step · click a part on the map for the decision behind it</div>`;
+  box.querySelector("#play").onclick = () => (playing ? pause() : play());
+  box.querySelector("#prev").onclick = () => { pause(); go(step - 1, false); };
+  box.querySelector("#next-step").onclick = () => { pause(); go(step + 1, true); };
+  const sel = box.querySelector("#flow");
+  if (sel) sel.onchange = () => pickFlow(Number(sel.value));
+  box.querySelectorAll("[data-step]").forEach((li) => (li.onclick = () => { if (Number(li.dataset.step) !== step) { pause(); go(Number(li.dataset.step), true); } }));
+  const now = box.querySelector("li.now");
+  const list = box.querySelector("#steps");
+  if (list) list.scrollTop = kept;
+  if (now && list) {
+    const top = now.offsetTop - list.offsetTop;
+    if (top < list.scrollTop || top + now.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: Math.max(0, top - 60), behavior: reduced ? "auto" : "smooth" });
+  }
 }
-
-function renderPlayer() { renderControls(); renderStep(); }
 
 // =====================================================================
-// The side panel: the decision behind one part
+// The drawer: the decision behind one part
 // =====================================================================
 function select(id) {
   selected = selected === id ? null : id;
@@ -696,40 +679,53 @@ function select(id) {
   renderPanel();
 }
 
+const SOURCE_WORD = {
+  code: ["Read from your code", "Your code says this. Is that how you'd put it?"],
+  docs: ["From your project's docs", "Your docs say this. Is that how you'd put it?"],
+  commit: ["From a commit message", "A commit says this. Is that how you'd put it?"],
+  guess: ["The usual reason, a guess", "This is the usual reason for this choice. Was it yours?"],
+};
+
 function renderPanel() {
   const box = document.getElementById("panel");
   const n = model.nodes.find((x) => x.id === selected);
-  if (!n) return renderOverview(box);
+  box.classList.toggle("open", !!n);
+  box.setAttribute("aria-hidden", n ? "false" : "true");
+  if (!n) { box.innerHTML = ""; return; }
   const f = n.fork;
   const lane = LANE[n.lane];
   const stepsHere = flow() ? flow().steps.map((s, i) => (s.node === n.id ? i : -1)).filter((i) => i >= 0) : [];
   const ev = f?.evidence?.[0];
+  const src = SOURCE_WORD[f?.source || "guess"];
+  const statusWord = f && f.status === "inferred" ? src[0] : f ? STATUS_WORD[f.status] : "";
+  const group = n.group && (model.groups || []).find((g) => g.id === n.group);
   box.innerHTML = `
     <button class="btn iconbtn close" id="close" type="button" aria-label="Close">✕</button>
-    <div class="kicker">${String(layout.cols.findIndex((c) => c.lane === n.lane) + 1 || 4).padStart(2, "0")} · ${esc(lane.name)}</div>
-    <h2>${esc(f ? f.question : n.label)}</h2>
+    <div class="kicker">${esc(lane.name)}${group ? ` · ${esc(group.label)}` : ""}</div>
+    <h2>${esc(n.label)}</h2>
     <p class="role">${esc(n.role)}.</p>
     ${f ? `
+      <h3>${esc(f.question)}</h3>
       <ul class="fork" aria-label="The choice">
         <li class="took">${esc(f.chosen)}<span class="n">chosen</span></li>
         ${f.alternatives.map((a) => `<li>${esc(a)}</li>`).join("")}
       </ul>
       <h3>Why</h3>
-      <span class="status ${f.status}"><i></i>${STATUS_WORD[f.status]}</span>
+      <span class="status ${f.status}"><i></i>${esc(statusWord)}</span>
       ${editing ? `
         <p class="ask" style="margin-top:12px">Say it the way you would in an interview: what did it give you, and what did it cost?</p>
         <textarea id="reason" maxlength="600" aria-label="Your reason">${f.status === "inferred" ? "" : esc(f.reason)}</textarea>
-        <div class="row"><button class="btn ink" id="save" type="button">Save my reason</button><button class="link" id="cancel" type="button">Cancel</button></div>` : `
+        <div class="actions"><button class="btn ink" id="save" type="button">Save my reason</button><button class="link" id="cancel" type="button">Cancel</button></div>` : `
         <p class="reason ${f.status === "inferred" ? "" : "yours"}">${esc(f.reason[0].toUpperCase() + f.reason.slice(1).replace(/[.\s]+$/, ""))}.</p>
         ${f.status === "inferred"
-          ? `<p class="ask">This is the usual reason, guessed from your code. Was it yours?</p>
-             <div class="row"><button class="btn ink" id="confirm" type="button">Yes, that's why</button><button class="btn" id="edit" type="button">Write my own</button></div>`
-          : `<div class="row"><button class="link" id="edit" type="button">Edit</button>${f.status === "confirmed" ? `<button class="link" id="undo" type="button">Back to the guess</button>` : ""}</div>`}`}
+          ? `<p class="ask">${esc(src[1])}</p>
+             <div class="actions"><button class="btn ink" id="confirm" type="button">Yes, that's why</button><button class="btn" id="edit" type="button">Write my own</button></div>`
+          : `<div class="actions"><button class="link" id="edit" type="button">Edit</button>${f.status === "confirmed" ? `<button class="link" id="undo" type="button">Back to the inferred reason</button>` : ""}</div>`}`}
       ${ev ? `<h3>Evidence</h3>
-        <div class="evidence">Seen in <code>${esc(ev.where)}</code></div>
-        ${ev.commit ? `<div class="commit"><div class="msg">“${esc(ev.commit.subject)}”</div><div class="meta">${esc(ev.commit.hash)} · ${esc(new Date(ev.commit.date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }))} · the commit that brought it in</div></div>` : ""}` : ""}
+        <div class="evidence"><code>${esc(ev.where)}</code></div>
+        ${ev.commit ? `<div class="commit"><div class="msg">“${esc(ev.commit.subject)}”</div><span class="meta">${esc(ev.commit.hash)} · ${esc(new Date(ev.commit.date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }))} · the commit that brought it in</span></div>` : ""}` : ""}
     ` : ""}
-    ${stepsHere.length ? `<h3>In the request</h3><div class="stepchips">${stepsHere.map((i) => `<button class="stepchip" type="button" data-go="${i}" aria-label="Go to step ${i + 1}">${i + 1}</button>`).join("")}</div>` : ""}
+    ${stepsHere.length ? `<h3>In “${esc(flowName(flow()))}”</h3><div class="stepchips">${stepsHere.map((i) => `<button class="stepchip" type="button" data-go="${i}" aria-label="Go to step ${i + 1}">${i + 1}</button>`).join("")}</div>` : ""}
     ${n.files.length ? `<h3>Files</h3><ul class="files">${n.files.slice(0, 6).map((p) => `<li><code>${esc(p)}</code></li>`).join("")}</ul>${n.fileCount > 6 ? `<p class="evidence" style="margin-top:6px">and ${n.fileCount - 6} more</p>` : ""}` : ""}`;
   box.querySelector("#close").onclick = () => select(n.id);
   const on = (id, fn) => { const b = box.querySelector(id); if (b) b.onclick = fn; };
@@ -738,42 +734,51 @@ function renderPanel() {
   on("#cancel", () => { editing = false; renderPanel(); });
   on("#undo", () => saveNote(n.id, null));
   on("#save", () => { const v = box.querySelector("#reason").value.trim(); if (!v) return toast("Write a reason first"); saveNote(n.id, v); });
-  box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { pause(); go(Number(b.dataset.go), true); renderControls(); }));
+  box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { pause(); go(Number(b.dataset.go), true); }));
 }
 
-function renderOverview(box) {
+const ASK = "Map this project with Forkpoint";
+
+function renderMeta() {
+  const box = document.getElementById("decisions");
+  if (!box) return;
   const forks = model.nodes.filter((n) => n.fork);
   const mine = forks.filter((n) => n.fork.status !== "inferred");
   const next = forks.find((n) => n.fork.status === "inferred");
-  box.innerHTML = `
-    <div class="kicker">Two questions, two minutes</div>
-    <h2>Explain it like you built it</h2>
-    <p class="role">Because you did.</p>
-    <div class="q2"><strong>What did you build, and why?</strong><span>Read the sheet left to right. Each part shows what you chose and what you chose it over. Click one for the reason.</span></div>
-    <div class="q2"><strong>How does it work?</strong><span>Press play below and follow one real request through your files.</span></div>
-    <h3>Reasons in your own words</h3>
-    <div class="tally" aria-hidden="true">${forks.map((n) => `<i class="${n.fork.status !== "inferred" ? "on" : ""}"></i>`).join("")}</div>
-    <p class="evidence">${mine.length} of ${forks.length} confirmed. Guessed reasons are a start; your own words are what you'll remember under pressure.</p>
-    ${next ? `<div class="row"><button class="btn ink" id="next" type="button">Check “${esc(next.fork.question)}”</button></div>` : ""}`;
+  box.innerHTML = forks.length
+    ? `<span>Decisions: <b>${mine.length} of ${forks.length}</b> confirmed by you</span>${next ? `<button class="btn" id="next" type="button">Check the next one</button>` : ""}`
+    : "";
   if (next) box.querySelector("#next").onclick = () => select(next.id);
 }
+
+function sourceLine() {
+  if (model.source === "ai") {
+    const m = model.mapped || {};
+    const when = new Date(m.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    const fresh = m.commitsSince === 0 ? "Up to date." : m.commitsSince > 0 ? `${m.commitsSince} commit${m.commitsSince === 1 ? "" : "s"} since. Ask your AI to <q>${ASK}</q> again to refresh it.` : "";
+    return `<p class="source"><i></i><span>Mapped by your AI${m.by && m.by !== "file" ? ` (${esc(m.by)})` : ""} on ${esc(when)}${m.commit ? ` at <code>${esc(m.commit.slice(0, 7))}</code>` : ""}. ${fresh}</span></p>`;
+  }
+  return "";
+}
+const scanNotice = () => model.source === "ai" ? "" :
+  `<div class="notice"><span><strong>This is a quick scan.</strong> It only sees packages and routes, so a big system looks small. For the full map, ask the AI assistant in your editor: <q>${ASK}</q></span><button class="btn" id="copy-ask" type="button">Copy</button></div>`;
 
 async function saveNote(node, reason) {
   try {
     await api("POST", "/api/explain/note" + projectQ, { node, reason });
-    const fresh = await api("GET", "/api/explain" + projectQ);
-    model = fresh;
+    model = await api("GET", "/api/explain" + projectQ);
     layout = computeLayout(model);
     editing = false;
     drawMap();
     paintFlow(false);
     renderPanel();
-    toast(reason ? "Saved as your reason" : "Back to the guessed reason");
+    renderMeta();
+    toast(reason ? "Saved as your reason" : "Back to the inferred reason");
   } catch (err) { toast(err.message); }
 }
 
 // =====================================================================
-// Export the sheet as an image
+// Export the map as an image
 // =====================================================================
 function exportImage() {
   const svg = document.getElementById("map");
@@ -797,51 +802,62 @@ function exportImage() {
     let url = data, name = `${model.project.name}-how-it-works.svg`;
     try { url = canvas.toDataURL("image/png"); name = name.replace(/svg$/, "png"); } catch {}
     const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-    toast("Saved the sheet as an image");
+    toast("Saved the map as an image");
   };
   img.src = data;
 }
 
 // =====================================================================
+const GLYPH = (cls) => `<svg viewBox="-8 -8 16 16" aria-hidden="true"><g class="glyph ${cls}"><path d="M0 6 V1 M0 1 L-4.5 -5 M0 1 L4.5 -5"/><circle cx="0" cy="6.5" r="1.9"/></g></svg>`;
+
 function renderAll() {
   if (!model.nodes.length) {
-    app.innerHTML = `<div class="empty"><h1>Nothing to draw yet</h1><p>Forkpoint reads package.json, requirements.txt, go.mod and your source files to draw the map. It found ${model.scanned} source files in <code>${esc(model.project.root)}</code> but no framework, database or service it knows.</p></div>`;
+    app.innerHTML = `<div class="empty"><h1>Nothing to draw yet</h1><p>A quick scan found ${model.scanned} source files in <code>${esc(model.project.root)}</code> but no framework, database or service it knows. Ask the AI assistant in your editor: <q>${ASK}</q>. It reads the code and draws the real map here.</p></div>`;
     return;
   }
   layout = computeLayout(model);
   app.innerHTML = `
     <section class="intro">
-      <div style="flex:1">
-        <h1>How ${esc(model.project.name)} works</h1>
-        <p>${esc(model.summary)}</p>
+      <h1>How ${esc(model.project.name)} works</h1>
+      <p class="summary">${esc(model.summary)}</p>
+      ${scanNotice()}
+      <div class="meta">
+        <div class="grow">${sourceLine()}</div>
+        <div class="decisions" id="decisions"></div>
+        <button class="btn" id="export" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save as image</button>
       </div>
-      <div class="actions"><button class="btn" id="export" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save as image</button></div>
     </section>
-    <section class="stage">
-      <div class="sheet"><svg id="map" role="img" aria-label="Architecture of ${esc(model.project.name)}"></svg></div>
-      <aside class="panel" id="panel" aria-live="polite"></aside>
-    </section>
-    <section class="player" aria-label="Play one request">
-      <div class="controls" id="controls"></div>
-      <div class="scrub" id="scrub"></div>
-      <div id="stepcard" class="step"></div>
-    </section>`;
+    <div class="panes">
+      <section class="sheet">
+        <svg id="map" role="img" aria-label="Architecture of ${esc(model.project.name)}"></svg>
+        <div class="legend">
+          <span>${GLYPH("inferred")}A design decision. Click it to see why</span>
+          <span>${GLYPH("confirmed")}You confirmed the reason</span>
+          ${model.flows.length ? `<span><i class="line"></i>The request you're following</span>` : ""}
+        </div>
+      </section>
+      <aside class="story" id="story" aria-label="Follow a request"></aside>
+    </div>
+    <aside class="drawer" id="panel" aria-live="polite" aria-hidden="true"></aside>`;
+  const copy = document.getElementById("copy-ask");
+  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(ASK); toast("Copied. Paste it into your AI chat"); } catch { toast(ASK); } };
   document.getElementById("export").onclick = exportImage;
   drawMap();
   const svg = document.getElementById("map");
   svg.classList.add("first");
-  setTimeout(() => svg.classList.remove("first"), 1400);
+  setTimeout(() => svg.classList.remove("first"), 1000);
+  renderMeta();
   renderPanel();
-  renderPlayer();
+  renderStory();
   paintFlow(false);
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!model || ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName)) return;
+  if (!model || ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
   if (e.target.closest && e.target.closest("[data-node]")) return;
   if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); playing ? pause() : play(); }
-  else if (e.key === "ArrowRight") { pause(); go(step + 1, true); renderControls(); }
-  else if (e.key === "ArrowLeft") { pause(); go(step - 1, false); renderControls(); }
+  else if (e.key === "ArrowRight") { pause(); go(step + 1, true); }
+  else if (e.key === "ArrowLeft") { pause(); go(step - 1, false); }
   else if (e.key === "Escape" && selected) select(selected);
 });
 

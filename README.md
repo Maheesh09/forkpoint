@@ -109,7 +109,7 @@ or the folder it was started in (never your home or a system folder).
 | `forkpoint remove` | Unregister from every tool. Journals are kept |
 | `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
 | `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
-| `forkpoint explain` | Open the walkthrough of the project you're in: a map of its parts and the decision behind each, plus one real request played through your files. `--root DIR`, `--port`, `--no-open`, `--text` or `--json` to print it |
+| `forkpoint explain` | Open the walkthrough of the project you're in: the map your AI made (or a quick scan), with requests played through your files. `--root DIR`, `--port`, `--no-open`, `--text` or `--json` to print it, `--map FILE` to load a map |
 | `forkpoint export` | Write `DECISIONS.md` into the project. `--viva` writes a viva pack, `--out FILE` |
 | `forkpoint log` | Print the project's decisions |
 | `forkpoint scenario` | Show the next consequence scenario |
@@ -141,29 +141,36 @@ A local page (`localhost` only) that costs no AI tokens:
 
 ## Explain a project you already built
 
-Built it months ago and now an interviewer asks "walk me through it"? Run this in the project:
+Built it months ago and now an interviewer asks "walk me through it"? Ask the AI assistant in your editor:
+
+> Map this project with Forkpoint
+
+It reads your code and sends Forkpoint the map: the parts, the decision behind each with its reason, groups
+(a pipeline's agents, background jobs), who calls whom, and the 1-3 most important request flows with real
+files and lines. Forkpoint checks every file and line against your project, shows the real code itself (the
+AI can't invent any), saves the map and opens the walkthrough. To open it again later:
 
 ```bash
 forkpoint explain
 ```
 
-<p align="center"><img src="assets/explain.png" width="860" alt="The walkthrough: a sheet with the project's parts in four columns, the request's path drawn in orange with numbered steps, and the current step's code below"></p>
+<p align="center"><img src="assets/explain.png" width="860" alt="The walkthrough: a sheet with the project's parts in columns, groups framed together, the request's path drawn in orange with numbered steps, and the current step's code below"></p>
 
 One screen answers the two questions interviewers ask most:
 
-- **What did you build, and why?** The project drawn as a sheet with four columns: client, server, data and
-  outside services. Each part is a fork: what you chose and what you chose it over ("PostgreSQL, over MySQL,
-  MongoDB"). Click a part for the usual reason, the commit that brought it in, and the files. Reasons are marked
-  *inferred* until you confirm them or write your own; decisions you made with Forkpoint use your recorded reason.
-- **How does it work?** Press play and an orange dot carries one real request from the page that sends it,
-  through the route, middleware, your functions, the database and outside services, and back. Each step shows
-  one sentence to say out loud and the exact file and line. Step with the arrow keys.
+- **What did you build, and why?** The project drawn as a sheet with columns for clients, server, data and
+  outside services. Each part with a decision is a fork: what you chose and what you chose it over. Click a
+  part for the reason and where it came from (your code, your docs, a commit, or a guess), then confirm it or
+  write your own. Decisions you made with Forkpoint use your recorded reason.
+- **How does it work?** Press play and an orange dot carries a real request through the parts, one step at a
+  time, with one sentence to say out loud and the exact file and line.
 
-**Save as image** exports the sheet with the numbered path, as a one-page cheat sheet.
+**Save as image** exports the sheet with the numbered path. The page says when the map was made and how many
+commits have landed since, so you know when to ask your AI to map it again.
 
-It reads `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, Prisma schemas, Docker Compose,
-hosting files and your source code (JavaScript, TypeScript and Python routes are traced). Nothing is run and
-nothing leaves your machine. In chat, ask your AI to "explain this project" and it uses `forkpoint_explain`.
+Without an AI map, `forkpoint explain` shows a quick static scan (packages, configs, and JavaScript, TypeScript
+and Python routes) and says so. `forkpoint explain --map map.json` loads a map from any AI chat, in the
+`forkpoint_explain` format. Nothing is run and nothing leaves your machine.
 
 ## MCP tools
 
@@ -175,7 +182,7 @@ the essentials, so nothing is written into your project. Four small tools, short
 | `forkpoint_plan` | At the start of a task: the batch of decisions (max 4, max 3 options, one line each). The server drops ones already decided and ones on topics you know, and returns the block to show |
 | `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, or link files to a decision |
 | `forkpoint_check` | `quiz`, `scenario`, `defend`, `recap`, `mode` |
-| `forkpoint_explain` | For a project you already built: its parts, the decision inferred behind each, one request traced file by file, and a link to the visual walkthrough |
+| `forkpoint_explain` | For a project you already built. Without `map`: what to read and what a quick scan found. With `map` (parts, decisions, groups, edges, flows): checks it against the files, saves it and returns the walkthrough link |
 
 ## Development
 
