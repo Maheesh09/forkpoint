@@ -1,0 +1,80 @@
+{
+  "name": "forkpoint",
+  "displayName": "Forkpoint",
+  "description": "You make the design decisions, the AI writes the code. Catches design changes made without a decision and shows how well you can defend your project.",
+  "version": "0.2.0",
+  "publisher": "maheesh09",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Maheesh09/forkpoint" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Education", "Other"],
+  "keywords": ["ai", "mcp", "adr", "architecture", "learning"],
+  "main": "./dist/extension.js",
+  "activationEvents": ["workspaceContains:.forkpoint/config.json", "onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "forkpoint.openDashboard", "title": "Open Dashboard", "category": "Forkpoint", "icon": "$(dashboard)" },
+      { "command": "forkpoint.recordDecision", "title": "Record a Decision", "category": "Forkpoint", "icon": "$(add)" },
+      { "command": "forkpoint.nextScenario", "title": "New Consequence Scenario", "category": "Forkpoint", "icon": "$(zap)" },
+      { "command": "forkpoint.refresh", "title": "Refresh", "category": "Forkpoint", "icon": "$(refresh)" },
+      { "command": "forkpoint.init", "title": "Set Up in This Workspace", "category": "Forkpoint" },
+      { "command": "forkpoint.openDecision", "title": "Open Decision", "category": "Forkpoint" }
+    ],
+    "views": {
+      "explorer": [{ "id": "forkpoint.decisions", "name": "Forkpoint Decisions" }]
+    },
+    "viewsWelcome": [
+      {
+        "view": "forkpoint.decisions",
+        "contents": "Forkpoint is not set up in this workspace.\n[Set up Forkpoint](command:forkpoint.init)",
+        "when": "!forkpoint.initialized"
+      },
+      {
+        "view": "forkpoint.decisions",
+        "contents": "No decisions yet. Build with your AI assistant: it will stop and ask you at each design choice.\n[Record a decision yourself](command:forkpoint.recordDecision)",
+        "when": "forkpoint.initialized"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "forkpoint.openDashboard", "when": "view == forkpoint.decisions", "group": "navigation@1" },
+        { "command": "forkpoint.nextScenario", "when": "view == forkpoint.decisions", "group": "navigation@2" },
+        { "command": "forkpoint.recordDecision", "when": "view == forkpoint.decisions", "group": "navigation@3" },
+        { "command": "forkpoint.refresh", "when": "view == forkpoint.decisions", "group": "navigation@4" }
+      ],
+      "commandPalette": [{ "command": "forkpoint.openDecision", "when": "false" }]
+    },
+    "configuration": {
+      "title": "Forkpoint",
+      "properties": {
+        "forkpoint.watchDependencies": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask why when a dependency or compose service is added without a recorded decision."
+        },
+        "forkpoint.dashboardInEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the dashboard inside the editor (Simple Browser) instead of the system browser."
+        },
+        "forkpoint.dashboardPort": {
+          "type": "number",
+          "default": 4777,
+          "description": "Port for the local dashboard. The next free port is used if it is busy."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node ../scripts/embed-ui.mjs && esbuild src/extension.ts --bundle --platform=node --target=node18 --format=cjs --external:vscode --outfile=dist/extension.js",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies --out forkpoint.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
