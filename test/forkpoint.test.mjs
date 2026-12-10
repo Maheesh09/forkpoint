@@ -99,7 +99,7 @@ test("MCP server: open → record → list → defend, with ADR written", async 
   await client.connect(new StdioClientTransport({ command: "node", args: [CLI, "serve", "--root", root] }));
   try {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ["defend_decision", "list_decisions", "open_decision", "record_decision"]);
+    assert.deepEqual(tools, ["consequence_scenario", "defend_decision", "list_decisions", "open_decision", "record_decision", "record_scenario_answer"]);
 
     const call = async (name, args) => (await client.callTool({ name, arguments: args })).content[0].text;
 
