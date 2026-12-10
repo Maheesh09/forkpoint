@@ -208,7 +208,7 @@ test("project detection: argument, then roots, then a safe working directory", a
 // ---------------------------------------------------------------------------
 // Steps 2 and 3: the MCP server
 
-test("MCP server: instructions, 3 capped tools, plan → letter answers → short replies, no duplicates", async () => {
+test("MCP server: instructions, 4 capped tools, plan → letter answers → short replies, no duplicates", async () => {
   const home = sandbox();
   const project = gitRepo("https://github.com/me/todo.git");
   writeConfig({ mode: "learn" });
@@ -217,7 +217,7 @@ test("MCP server: instructions, 3 capped tools, plan → letter answers → shor
     assert.equal(client.getInstructions(), INSTRUCTIONS);
     assert.ok(INSTRUCTIONS.split(/\s+/).length <= 190, "instructions stay short");
     const tools = (await client.listTools()).tools;
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["forkpoint_check", "forkpoint_decide", "forkpoint_plan"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["forkpoint_check", "forkpoint_decide", "forkpoint_explain", "forkpoint_plan"]);
     const planSchema = tools.find((t) => t.name === "forkpoint_plan").inputSchema;
     const item = planSchema.properties.decisions.items;
     assert.equal(planSchema.properties.decisions.maxItems, 4);
@@ -373,7 +373,7 @@ test("doctor explains what is missing and confirms the server starts", async () 
   const none = () => ({ status: 1, stdout: "", stderr: "", error: new Error("ENOENT") });
   let findings = await doctor(project, { launch: { command: process.execPath, args: [CLI] }, run: none });
   assert.ok(findings.some((f) => f.ok === false && /not registered in any AI tool/.test(f.title)));
-  assert.ok(findings.some((f) => f.ok === true && /server starts and offers 3 tools/.test(f.title)), JSON.stringify(findings));
+  assert.ok(findings.some((f) => f.ok === true && /server starts and offers 4 tools/.test(f.title)), JSON.stringify(findings));
   assert.ok(findings.some((f) => /Project detected: app/.test(f.title)));
 
   // Registered by the editor extension: no config file, but doctor still sees it.

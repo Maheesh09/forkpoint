@@ -2,7 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { startDashboard } from "./dashboard.js";
 import { detectProject, RootsSource, rootUriToPath } from "./detect.js";
+import { explain, explainText } from "./explain.js";
 import { Mode, MODES, readConfig, writeConfig } from "./home.js";
 import { checkTopics, decisionPolicy, readProfile, record } from "./profile.js";
 import { nextScenario, scenarioBrief } from "./scenarios.js";
@@ -171,6 +173,39 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       const store = await storeFor(args.project_path);
       if (typeof store === "string") return text(store);
       return text(check(store, args));
+    },
+  );
+
+  // The walkthrough page, started on first use and kept for the life of the server.
+  let explainUrl: Promise<string> | undefined;
+  server.registerTool(
+    "forkpoint_explain",
+    {
+      title: "Explain an existing project",
+      description:
+        "When the user wants to understand or present a project they already built (\"how does this work?\", interview prep): " +
+        "returns a map of its parts with the decision behind each (inferred from the code), one real request traced " +
+        "file by file, and a link to the visual walkthrough. Inferred reasons are guesses: ask the user whether each was theirs.",
+      inputSchema: { project_path: projectPath },
+    },
+    async ({ project_path }) => {
+      const store = await storeFor(project_path);
+      if (typeof store === "string") return text(store);
+      const model = explain(store.root, store);
+      store.remember();
+      let link = "";
+      try {
+        explainUrl ??= startDashboard({ port: 4777, explainRoot: store.root }).then(({ url, server: http }) => {
+          http.unref();
+          return url;
+        });
+        const url = await explainUrl;
+        link = `\n\nVisual walkthrough (map + play the request): ${url}/explain?project=${encodeURIComponent(store.project.id)}` +
+          `\nOr run \`forkpoint explain\` in the project.`;
+      } catch {
+        link = "\n\nFor the visual walkthrough, run `forkpoint explain` in the project.";
+      }
+      return text(explainText(model) + link);
     },
   );
 

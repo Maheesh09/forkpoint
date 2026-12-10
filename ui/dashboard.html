@@ -72,6 +72,8 @@
   nav { max-width: 1080px; margin: 0 auto; padding: 0 28px; display: flex; gap: 22px; overflow-x: auto; }
   nav a { text-decoration: none; color: var(--ink-2); font-size: 14px; padding: 12px 0 10px; border-bottom: 2px solid transparent; white-space: nowrap; }
   nav a:hover { color: var(--ink); }
+  nav a.out { margin-left: auto; }
+  nav a.out::after { content: " →"; }
   nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--signal); font-weight: 600; }
   nav .count { font: 600 11px/1 var(--mono); background: var(--signal); color: var(--sheet); border-radius: 9px; padding: 2px 6px; margin-left: 5px; vertical-align: 1px; }
 
@@ -290,6 +292,7 @@
     <a href="#scenarios" data-tab="scenarios">What-if scenarios</a>
     <a href="#profile" data-tab="profile">Your skills</a>
     <a href="#recaps" data-tab="recaps">Sessions</a>
+    <a href="/explain" id="explain-link" class="out" title="Forgot how you built it? A map of the project and one request played through it">How it works</a>
   </nav>
 </header>
 <main id="app" tabindex="-1"></main>
@@ -403,7 +406,8 @@ document.getElementById("mode-switch").addEventListener("change", async (e) => {
 function paintNav() {
   const due = state ? state.stats.due : 0;
   const pending = state ? state.stats.pending : 0;
-  document.querySelectorAll("nav a").forEach((a) => {
+  document.getElementById("explain-link").href = "/explain" + (projectId ? "?project=" + encodeURIComponent(projectId) : "");
+  document.querySelectorAll("nav a[data-tab]").forEach((a) => {
     const on = a.dataset.tab === view.tab;
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     const n = a.dataset.tab === "review" ? due : a.dataset.tab === "decisions" ? pending : 0;
@@ -810,7 +814,7 @@ function fromHash() {
   else render();
 }
 window.addEventListener("hashchange", fromHash);
-document.querySelectorAll("nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); practice = null; go(a.dataset.tab); }));
+document.querySelectorAll("nav a[data-tab]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); practice = null; go(a.dataset.tab); }));
 loadProjects().then(() => refresh(true)).then(() => { listen(); fromHash(); })
   .catch((e) => { app.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; });
 </script>

@@ -160,6 +160,25 @@ export class Store {
     writeJsonAtomic(join(this.dir, "decisions.json"), { version: 2, ...data } satisfies Data);
   }
 
+  /** Write project.json so the dashboard can find this project by id, even before any decision. */
+  remember(): void {
+    writeJsonAtomic(join(this.dir, "project.json"), { name: this.project.name, root: this.project.root, remote: this.project.remote });
+  }
+
+  /** Reasons the user confirmed or rewrote on the `forkpoint explain` map, by node id. */
+  explainNotes(): Record<string, { reason: string; at: string }> {
+    return readJson<Record<string, { reason: string; at: string }>>(join(this.dir, "explain.json")) ?? {};
+  }
+
+  setExplainNote(node: string, reason: string | undefined): Record<string, { reason: string; at: string }> {
+    const notes = this.explainNotes();
+    if (reason) notes[node] = { reason, at: new Date().toISOString() };
+    else delete notes[node];
+    this.remember();
+    writeJsonAtomic(join(this.dir, "explain.json"), notes);
+    return notes;
+  }
+
   all(): Decision[] {
     return this.load().decisions;
   }
