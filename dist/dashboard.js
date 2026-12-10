@@ -84,7 +84,7 @@ export async function handleApi(method, path, query, body, fallbackProject, expl
         if (method === "GET" && path === "/api/explain")
             return explain(store.root, store);
         if (method === "POST") {
-            const node = typeof body?.node === "string" && /^[a-z]{1,20}$/.test(body.node) ? body.node : "";
+            const node = typeof body?.node === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(body.node) ? body.node : "";
             if (!node)
                 throw new HttpError(400, "node is required");
             const reason = typeof body?.reason === "string" ? body.reason.trim() : "";

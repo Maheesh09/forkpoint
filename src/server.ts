@@ -4,7 +4,8 @@ import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/ty
 import { z } from "zod";
 import { startDashboard } from "./dashboard.js";
 import { detectProject, RootsSource, rootUriToPath } from "./detect.js";
-import { explain, explainText } from "./explain.js";
+import { scanFacts } from "./explain.js";
+import { aiMapSchema, checkMap, headCommit, mapBrief } from "./explain-map.js";
 import { Mode, MODES, readConfig, writeConfig } from "./home.js";
 import { checkTopics, decisionPolicy, readProfile, record } from "./profile.js";
 import { nextScenario, scenarioBrief } from "./scenarios.js";
@@ -178,34 +179,45 @@ export function createServer(opts: ServerOptions = {}): McpServer {
 
   // The walkthrough page, started on first use and kept for the life of the server.
   let explainUrl: Promise<string> | undefined;
+  const walkthroughLink = async (store: Store): Promise<string> => {
+    try {
+      explainUrl ??= startDashboard({ port: 4777 }).then(({ url, server: http }) => {
+        http.unref();
+        return url;
+      });
+      return `${await explainUrl}/explain?project=${encodeURIComponent(store.project.id)}`;
+    } catch {
+      return "";
+    }
+  };
   server.registerTool(
     "forkpoint_explain",
     {
-      title: "Explain an existing project",
+      title: "Map and explain an existing project",
       description:
-        "When the user wants to understand or present a project they already built (\"how does this work?\", interview prep): " +
-        "returns a map of its parts with the decision behind each (inferred from the code), one real request traced " +
-        "file by file, and a link to the visual walkthrough. Inferred reasons are guesses: ask the user whether each was theirs.",
-      inputSchema: { project_path: projectPath },
+        "When the user wants to understand or present a project they already built (\"how does this work?\", " +
+        "\"map this project\", interview prep). Call without `map` first: Forkpoint returns what to read and the facts " +
+        "it found. Read the code, then call again with `map` (parts, decisions with reasons, groups, edges, 1-3 request " +
+        "flows with real file:line). Forkpoint checks it, saves it and returns the link to the visual walkthrough. " +
+        "Then ask the user whether each inferred reason was theirs.",
+      inputSchema: { map: aiMapSchema.optional(), project_path: projectPath },
     },
-    async ({ project_path }) => {
+    async ({ map, project_path }) => {
       const store = await storeFor(project_path);
       if (typeof store === "string") return text(store);
-      const model = explain(store.root, store);
-      store.remember();
-      let link = "";
-      try {
-        explainUrl ??= startDashboard({ port: 4777, explainRoot: store.root }).then(({ url, server: http }) => {
-          http.unref();
-          return url;
-        });
-        const url = await explainUrl;
-        link = `\n\nVisual walkthrough (map + play the request): ${url}/explain?project=${encodeURIComponent(store.project.id)}` +
-          `\nOr run \`forkpoint explain\` in the project.`;
-      } catch {
-        link = "\n\nFor the visual walkthrough, run `forkpoint explain` in the project.";
-      }
-      return text(explainText(model) + link);
+      if (!map) return text(mapBrief(store.project.name, scanFacts(store.root), store.explainMap()));
+      const checked = checkMap(store.root, map);
+      const usable = checked.map.nodes.length > 0 && (checked.map.flows.length > 0 || map.flows.length === 0);
+      if (!usable) return text(`Not saved. Fix these and send the whole map again:\n- ${checked.errors.concat(checked.warnings).join("\n- ")}`);
+      store.saveExplainMap({ version: 1, map: checked.map, at: new Date().toISOString(), commit: headCommit(store.root), by: server.server.getClientVersion()?.name, warnings: checked.warnings });
+      const link = await walkthroughLink(store);
+      const problems = checked.errors.concat(checked.warnings);
+      return text(
+        `OK saved: ${checked.map.nodes.length} parts, ${checked.map.flows.length} flow(s), ${checked.map.flows.reduce((n, f) => n + f.steps.length, 0)} steps.` +
+          (problems.length ? `\nSkipped (fix and resend the map if they matter):\n- ${problems.join("\n- ")}` : "") +
+          `\nTell the user to open the walkthrough: ${link || "run `forkpoint explain` in the project"}` +
+          "\nIt shows the map and plays each flow. Offer to go through the inferred reasons with them.",
+      );
     },
   );
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { fromAiMap } from "./explain-map.js";
 import { Store } from "./store.js";
 
 /**
@@ -34,6 +35,8 @@ export interface InferredFork {
   reason: string;
   /** inferred: guessed from the code. confirmed: the user confirmed or rewrote it. decided: recorded by Forkpoint at the time. */
   status: "inferred" | "confirmed" | "decided";
+  /** Where an inferred reason came from: the code, the project's docs, a commit message, or a usual reason (guess). */
+  source?: "code" | "docs" | "commit" | "guess";
   evidence: Evidence[];
   decisionId?: number;
 }
@@ -49,11 +52,20 @@ export interface MapNode {
   files: string[];
   fileCount: number;
   fork?: InferredFork;
+  /** A group of parts drawn together, e.g. "Doc pipeline". */
+  group?: string;
+}
+
+export interface Group {
+  id: string;
+  label: string;
+  note?: string;
 }
 
 export interface Edge {
   from: string;
   to: string;
+  label?: string;
 }
 
 export interface Step {
@@ -71,19 +83,26 @@ export interface Flow {
   method: string;
   path: string;
   title: string;
+  /** What starts it, e.g. "GitHub sends a push event". */
+  trigger?: string;
   steps: Step[];
 }
 
 export interface ExplainModel {
   version: 1;
+  /** "ai": drawn from a map the user's AI built by reading the code. "scan": a quick static scan. */
+  source: "ai" | "scan";
   project: { name: string; root: string };
   summary: string;
   nodes: MapNode[];
+  groups: Group[];
   edges: Edge[];
   flows: Flow[];
   /** Files read, so the user can trust (or doubt) the map. */
   scanned: number;
   generatedAt: string;
+  /** For AI maps: when it was made, at which commit, and how many commits have landed since. */
+  mapped?: { at: string; commit?: string; commitsSince?: number; by?: string; warnings: string[] };
 }
 
 // ---------------------------------------------------------------------------
@@ -173,11 +192,11 @@ const CATALOGUE: [string[], Tech][] = [
   [["sqlalchemy", "flask-sqlalchemy"], T("SQLAlchemy", "orm", ["Django ORM", "raw SQL"], "the standard Python ORM and SQL toolkit")],
   [["gorm.io/gorm"], T("GORM", "orm", ["database/sql", "sqlc"], "an ORM for Go structs")],
   [["@supabase/supabase-js", "supabase"], T("Supabase", "db", ["Firebase", "own Postgres"], "hosted Postgres with auth and an instant API")],
-  [["firebase", "firebase-admin"], T("Firestore", "db", ["Supabase", "MongoDB"], "realtime sync and no server to manage")],
   [["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres", "psycopg2", "psycopg2-binary", "psycopg", "asyncpg", "github.com/lib/pq", "github.com/jackc/pgx/v5"], T("PostgreSQL", "db", ["MySQL", "MongoDB"], "relational data with joins, constraints and transactions")],
   [["mysql2", "mysql", "pymysql", "mysqlclient"], T("MySQL", "db", ["PostgreSQL", "MongoDB"], "a popular relational database, easy to host")],
   [["mongodb", "pymongo", "motor"], T("MongoDB", "db", ["PostgreSQL"], "flexible documents, so the schema can change fast")],
   [["better-sqlite3", "sqlite3", "@libsql/client"], T("SQLite", "db", ["PostgreSQL"], "a single file, no database server to run")],
+  [["firebase", "firebase-admin"], T("Firestore", "db", ["Supabase", "MongoDB"], "realtime sync and no server to manage")],
   [["bullmq", "bull", "celery"], T("Job queue", "cache", ["run inline", "cron"], "slow work runs in the background, not in the request")],
   [["ioredis", "redis", "@upstash/redis"], T("Redis", "cache", ["in-memory", "Memcached"], "fast shared memory for sessions, caching or rate limits")],
   // outside
@@ -485,6 +504,7 @@ function buildNodes(root: string, man: Manifest, sources: Source[], hasGit: bool
         alternatives: tech.alts,
         reason: tech.why,
         status: "inferred",
+        source: "guess",
         evidence: [{ where: dep ? `${file}: ${dep}` : file, commit: hasGit ? firstCommit(root, dep ? `"${dep}"` : undefined, file) : undefined }],
       },
     });
@@ -750,7 +770,7 @@ const short = (rel: string) => rel.split("/").slice(-2).join("/");
 const an = (word: string) => ((/^[aeiou]/i.test(word) && !/^(Uni|Use)/.test(word)) || /^[FHLMNRSX][A-Z]/.test(word) ? "an" : "a");
 const server = (label: string) => (/server|handlers|endpoints/i.test(label) ? label : `${label} server`);
 
-function snippet(s: Source, line: number): Step["code"] {
+export function snippet(s: { lines: string[] }, line: number): Step["code"] {
   const start = Math.max(1, line - 2);
   const lines = s.lines.slice(start - 1, start + 5).map((l) => (l.length > 110 ? l.slice(0, 109) + "…" : l).replace(/\t/g, "  "));
   // Drop shared indentation so short snippets read well.
@@ -914,8 +934,37 @@ export interface ExplainNote {
   at: string;
 }
 
-/** Analyse a project. Pass a Store to mix in decisions Forkpoint recorded and reasons the user confirmed. */
+/**
+ * The model behind `forkpoint explain`: the map your AI built (forkpoint_explain) when there is one,
+ * else a quick static scan. Pass a Store to mix in recorded decisions and reasons the user confirmed.
+ */
 export function explain(rootDir: string, store?: Store): ExplainModel {
+  const root = resolve(rootDir);
+  const saved = store?.explainMap();
+  const model = saved ? fromAiMap(root, saved, store?.project.name ?? basename(root)) : scan(root, store);
+  applyReasons(model.nodes, store);
+  return model;
+}
+
+/** Recorded Forkpoint decisions and the user's confirmed reasons replace inferred ones. */
+function applyReasons(nodes: MapNode[], store?: Store): void {
+  const notes = store?.explainNotes() ?? {};
+  const decisions = store?.exists() ? store.all().filter((d) => d.status === "decided" && d.by !== "auto") : [];
+  const topicOf: Record<string, string> = { database: "db", auth: "auth", "api-style": "api", ui: "ui", caching: "cache", infrastructure: "hosting", communication: "realtime" };
+  for (const n of nodes) {
+    if (!n.fork) continue;
+    const name = n.fork.chosen.toLowerCase();
+    const d = decisions.find((d) => d.chosen && (d.chosen.toLowerCase().includes(name.split(" ")[0]) || name.includes(d.chosen.toLowerCase()))) ?? decisions.find((d) => topicOf[d.category] === n.id);
+    if (d?.reason) {
+      n.fork = { ...n.fork, reason: d.reason, status: "decided", decisionId: d.id, alternatives: d.options.map((o) => o.name).filter((o) => o !== d.chosen).slice(0, 3) };
+    }
+    const note = notes[n.id];
+    if (note) n.fork = { ...n.fork, reason: note.reason, status: "confirmed" };
+  }
+}
+
+/** Quick static scan: packages, configs, routes and imports. */
+function scan(rootDir: string, store?: Store): ExplainModel {
   const root = resolve(rootDir);
   const sources = readSources(root);
   const man = readManifest(root);
@@ -941,28 +990,15 @@ export function explain(rootDir: string, store?: Store): ExplainModel {
     n.fileCount = Math.max(n.fileCount, n.files.length);
   }
 
-  // Mix in real decisions and confirmed reasons.
-  const notes = store?.explainNotes() ?? {};
-  const decisions = store?.exists() ? store.all().filter((d) => d.status === "decided" && d.by !== "auto") : [];
-  const topicOf: Record<string, string> = { database: "db", auth: "auth", "api-style": "api", ui: "ui", caching: "cache", infrastructure: "hosting", communication: "realtime" };
-  for (const n of nodes) {
-    if (!n.fork) continue;
-    const name = n.fork.chosen.toLowerCase();
-    const d = decisions.find((d) => d.chosen && (d.chosen.toLowerCase().includes(name.split(" ")[0]) || name.includes(d.chosen.toLowerCase()))) ?? decisions.find((d) => topicOf[d.category] === n.id);
-    if (d?.reason) {
-      n.fork = { ...n.fork, reason: d.reason, status: "decided", decisionId: d.id, alternatives: d.options.map((o) => o.name).filter((o) => o !== d.chosen).slice(0, 3) };
-    }
-    const note = notes[n.id];
-    if (note) n.fork = { ...n.fork, reason: note.reason, status: "confirmed" };
-  }
-
   const ordered = nodes.sort((a, b) => LANES.indexOf(a.lane) - LANES.indexOf(b.lane) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   const name = store?.project.name ?? basename(root);
   return {
     version: 1,
+    source: "scan",
     project: { name, root },
     summary: summarize(name, ordered),
     nodes: ordered,
+    groups: [],
     edges: buildEdges(ordered),
     flows,
     scanned: sources.length,
@@ -989,5 +1025,35 @@ export function explainText(m: ExplainModel): string {
     f.steps.forEach((s, i) => out.push(`  ${i + 1}. ${s.say} (${s.file}:${s.line})`));
   }
   if (!m.flows.length) out.push("", "No request flow found (no HTTP routes detected).");
+  return out.join("\n");
+}
+
+/** What a quick scan sees, for the AI to start from when it builds the real map. */
+export function scanFacts(rootDir: string): string {
+  const root = resolve(rootDir);
+  const sources = readSources(root).filter((s) => s.side !== "test");
+  const man = readManifest(root);
+  const byRel = new Map(sources.map((s) => [s.rel.replace(/\.(m|c)?(t|j)sx?$|\.py$/, ""), s]));
+  for (const s of sources) byRel.set(s.rel, s);
+  const aliases = ["src", "", "app"].filter((a) => existsSync(join(root, a)));
+  const routes = findRoutes(sources);
+  applyMounts(routes, sources, byRel, aliases);
+  const dirs = new Map<string, { files: number; lines: number }>();
+  for (const s of sources) {
+    const d = dirname(s.rel);
+    const e = dirs.get(d) ?? { files: 0, lines: 0 };
+    e.files++;
+    e.lines += s.lines.length;
+    dirs.set(d, e);
+  }
+  const deps = [...man.deps.entries()].map(([d, f]) => `${d} (${f})`);
+  const out = [
+    `Code files: ${sources.length}. Folders (files, lines):`,
+    ...[...dirs.entries()].sort().slice(0, 60).map(([d, e]) => `  ${d}/  ${e.files} files, ${e.lines} lines`),
+    `Dependencies: ${deps.slice(0, 80).join(", ") || "none found"}`,
+    `Config and hosting files: ${[...man.rootFiles].join(", ") || "none"}${man.prismaProvider ? `; Prisma provider ${man.prismaProvider}` : ""}${man.composeImages.length ? `; compose images ${man.composeImages.join(", ")}` : ""}`,
+    `HTTP routes found: ${routes.length ? "" : "none"}`,
+    ...routes.slice(0, 60).map((r) => `  ${r.method} ${r.path}  ${r.file.rel}:${r.line}`),
+  ];
   return out.join("\n");
 }

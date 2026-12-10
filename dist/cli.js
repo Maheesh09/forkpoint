@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { startDashboard } from "./dashboard.js";
 import { doctor } from "./doctor.js";
 import { explain, explainText } from "./explain.js";
+import { aiMapSchema, checkMap, headCommit } from "./explain-map.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, isUnsafeProjectDir, listProjects, MODES, readConfig, writeConfig } from "./home.js";
 import { runHook } from "./hook.js";
@@ -29,9 +30,10 @@ Every day:
       quick: major decisions only. learn: every decision, with checks. adaptive (default): asks about what you don't know yet.
   forkpoint dashboard [--port 4777] [--no-open]
       Local dashboard: score, journal, skill profile, recaps, scenarios and practice.
-  forkpoint explain [--root DIR] [--port 4777] [--no-open] [--text | --json]
-      Forgot how you built it? Draws the project as a map of decisions and plays one real
-      request through your files, so you can explain it in two minutes.
+  forkpoint explain [--root DIR] [--port 4777] [--no-open] [--text | --json] [--map FILE]
+      Forgot how you built it? Draws the project as a map of decisions and plays real requests
+      through your files. For the full map, ask your AI assistant: "Map this project with Forkpoint".
+      --map FILE loads a map in the forkpoint_explain format (from any AI chat).
   forkpoint export [--viva] [--out FILE] [--root DIR]
       Write DECISIONS.md (or a viva pack) into the project.
   forkpoint log [--root DIR]        Print the project's decisions.
@@ -141,6 +143,23 @@ async function main() {
         }
         case "explain": {
             const store = storeFrom(args);
+            const mapFile = flag(args, "--map");
+            if (mapFile) {
+                let parsed;
+                try {
+                    parsed = aiMapSchema.safeParse(JSON.parse(readFileSync(resolve(mapFile), "utf8")));
+                }
+                catch (err) {
+                    fail(`could not read ${mapFile}: ${err instanceof Error ? err.message : err}`);
+                }
+                if (!parsed.success)
+                    fail(`${mapFile} is not a valid map:\n${parsed.error.issues.slice(0, 12).map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`);
+                const checked = checkMap(store.root, parsed.data);
+                for (const p of checked.errors.concat(checked.warnings))
+                    console.log(`  ! ${p}`);
+                store.saveExplainMap({ version: 1, map: checked.map, at: new Date().toISOString(), commit: headCommit(store.root), by: "file", warnings: checked.warnings });
+                console.log(`Saved the map: ${checked.map.nodes.length} parts, ${checked.map.flows.length} flow(s).`);
+            }
             if (args.includes("--json") || args.includes("--text")) {
                 const model = explain(store.root, store);
                 return console.log(args.includes("--json") ? JSON.stringify(model, null, 2) : explainText(model));
@@ -151,6 +170,8 @@ async function main() {
             const { url } = await startDashboard({ port, project: store.exists() ? store.project.id : undefined, explainRoot: store.root });
             const page = `${url}/explain`;
             console.log(`How ${store.project.name} works: ${page}\nPress Ctrl+C to stop.`);
+            if (!store.explainMap())
+                console.log(`\nThis is a quick scan. For the full map, ask your AI assistant: "Map this project with Forkpoint".`);
             if (!args.includes("--no-open"))
                 openInBrowser(page);
             return;

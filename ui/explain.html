@@ -59,15 +59,35 @@
   .iconbtn { width: 32px; height: 30px; padding: 0; justify-content: center; }
 
   main { max-width: 1320px; margin: 0 auto; padding: 26px 28px 70px; }
-  .intro { display: flex; gap: 24px; align-items: flex-end; margin-bottom: 18px; }
+  .intro { display: flex; gap: 36px; align-items: flex-end; margin-bottom: 18px; }
   .intro h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; margin: 0 0 6px; }
   .intro p { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 72ch; }
   .intro .actions { display: flex; gap: 8px; flex: none; }
 
-  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
-  .sheet { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; position: relative; }
+  .intro .lede { flex: 1; min-width: 0; }
+  .intro .side { flex: none; width: 300px; }
+  .intro .side .kicker { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; }
+  .source { display: flex; gap: 10px; align-items: center; margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
+  .source i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+  .source.ai i { background: var(--own); }
+  .source.scan { background: var(--signal-soft); border: 1px solid var(--signal); border-radius: 4px; padding: 10px 12px; color: var(--ink); max-width: 860px; }
+  .source.scan i { border: 2px solid var(--signal); }
+  .source q { font-family: var(--mono); font-size: 13px; quotes: "“" "”"; }
+  .source code { font: 12.5px var(--mono); }
+  .source .btn { flex: none; margin-left: auto; }
+  .sheet { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; position: relative; overflow-x: auto; }
+  .group-frame { fill: none; stroke: var(--ink-3); stroke-width: 1.1; stroke-dasharray: 3 3; }
+  .group-name { font: 700 10.5px var(--mono); fill: var(--ink); letter-spacing: .12em; }
+  .group-note { font: italic 400 12px var(--serif); fill: var(--ink-3); }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(400px, 94vw); z-index: 15; background: var(--sheet); border-left: 1.5px solid var(--ink); padding: 22px 24px 30px; overflow-y: auto; transform: translateX(102%); transition: transform .22s ease-out; visibility: hidden; }
+  .drawer.open { transform: none; visibility: visible; }
+  .drawer .kicker { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; }
+  .drawer h2 { font: 600 24px/1.25 var(--serif); margin: 6px 0 4px; }
+  .drawer .role { color: var(--ink-2); margin: 0 0 6px; }
+  .drawer h3 { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; margin: 22px 0 8px; }
+  .drawer .close { position: absolute; top: 16px; right: 16px; }
+  .drawer p { margin: 0 0 10px; }
   #map { display: block; width: 100%; height: auto; user-select: none; }
-  @media (max-width: 760px) { .sheet { overflow-x: auto; } #map { min-width: 760px; } }
 
   /* ---------- The drawing ---------- */
   .border-outer { fill: none; stroke: var(--ink); stroke-width: 1.4; }
@@ -90,6 +110,8 @@
   @keyframes settle { from { opacity: 0; } }
   .pipe-end { fill: var(--ink-3); }
   .trail { fill: none; stroke: var(--signal); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .trail.prev { opacity: .55; stroke-width: 2.2; }
+  .trail.old { opacity: .22; stroke-width: 2; }
   .packet { fill: var(--signal); }
   .packet-ring { fill: none; stroke: var(--signal); stroke-width: 1.5; opacity: .5; }
 
@@ -98,6 +120,7 @@
   .part .tab { fill: var(--ink); }
   .part .q { font: 600 10.5px var(--mono); fill: var(--ink-3); letter-spacing: .09em; }
   .part .name { font: 600 18px var(--serif); fill: var(--ink); }
+  .part .name.small { font-size: 15.5px; }
   .part .over { font: 400 12.5px var(--sans); fill: var(--ink-3); }
   .part .over-line { stroke: var(--ink-3); stroke-width: 1.2; fill: none; }
   .part .over-line.alt { stroke-dasharray: 2.5 2.5; }
@@ -110,7 +133,7 @@
   .part .halo { fill: none; stroke: var(--signal); stroke-width: 1.4; stroke-dasharray: 6 4; opacity: 0; }
   .part.current .halo { opacity: 1; animation: march 1s linear infinite; }
   @keyframes march { to { stroke-dashoffset: -20; } }
-  .part.dim { opacity: .38; }
+  .part.dim { opacity: .5; }
   .mark-inferred { fill: var(--sheet); stroke: var(--ink-2); stroke-width: 1.3; stroke-dasharray: 2.2 1.8; }
   .mark-confirmed { fill: var(--own); }
   .mark-decided { fill: var(--own); stroke: var(--sheet); stroke-width: 1.4; }
@@ -132,16 +155,6 @@
   .legend text { font: 400 12px var(--sans); fill: var(--ink-2); }
 
   /* ---------- Side panel: the decision behind a part ---------- */
-  .panel { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 4px; padding: 20px 22px 22px; position: sticky; top: 16px; }
-  .panel .kicker { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; }
-  .panel h2 { font: 600 22px/1.25 var(--serif); margin: 6px 0 4px; }
-  .panel .role { color: var(--ink-2); margin: 0 0 16px; }
-  .panel h3 { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; margin: 22px 0 8px; }
-  .panel .close { position: absolute; top: 14px; right: 14px; }
-  .panel p { margin: 0 0 10px; }
-  .panel .q2 { margin: 0 0 14px; }
-  .panel .q2 strong { font-family: var(--serif); font-size: 16.5px; display: block; margin-bottom: 2px; }
-  .panel .q2 span { color: var(--ink-2); }
 
   /* The fork, large: the trunk, the branch you took (solid) and the ones you passed on (dashed). */
   .fork { list-style: none; margin: 4px 0 0 7px; padding: 0; position: relative; }
@@ -228,9 +241,9 @@
   .toast.show { opacity: 1; transform: translateX(-50%); }
 
   @media (max-width: 1060px) {
-    .stage { grid-template-columns: 1fr; }
-    .panel { position: static; }
     .step { grid-template-columns: 1fr; }
+    .intro { flex-direction: column; align-items: stretch; }
+    .intro .side { width: auto; }
   }
   @media (max-width: 640px) {
     .bar, main { padding-left: 14px; padding-right: 14px; }
@@ -275,7 +288,7 @@ let timer = null;
 let anim = null;
 
 const LANE = {
-  client: { name: "CLIENT", sub: "runs in the browser" },
+  client: { name: "CLIENTS", sub: "who starts a request" },
   server: { name: "SERVER", sub: "runs on your server" },
   data: { name: "DATA", sub: "where data is kept" },
   outside: { name: "OUTSIDE", sub: "other companies' services" },
@@ -326,58 +339,149 @@ async function load() {
 }
 
 // =====================================================================
-// Layout: columns for where code runs, parts stacked in each column.
+// Layout: one column band per place code runs; inside a band, parts are stacked in
+// sub-columns, and parts that belong together (a pipeline, background jobs) share a frame.
 // =====================================================================
-const W = 920, PAD = 20, HEAD = 72, FOOT = 58, BOX_H = 82, GAP = 36;
+const PAD = 20, HEAD = 72, FOOT = 58, BOX_W = 196, BOX_H = 78, VGAP = 30, SUB_W = 252, GROUP_HEAD = 40, GROUP_PAD = 12;
 const STACK = ["ui", "state", "auth", "api", "logic", "realtime", "orm", "db", "cache", "payments", "ai", "email", "files"];
+const KIND_WORD = { ui: "Front end", api: "App", route: "Routes", middleware: "Middleware", auth: "Auth", logic: "Logic", agent: "Agent", worker: "Job", queue: "Queue", db: "Database", cache: "Cache", storage: "Storage", external: "Service", ai: "AI model", hosting: "Hosting", other: "Part", state: "Client data", orm: "Data access" };
 
 function computeLayout(m) {
-  const lanes = ["client", "server", "data", "outside"].filter((l) => m.nodes.some((n) => n.lane === l && n.kind !== "hosting"));
-  const colW = (W - PAD * 2) / Math.max(lanes.length, 1);
-  const boxW = Math.min(colW - 46, 200);
-  const cols = lanes.map((lane, i) => ({ lane, x: PAD + i * colW, w: colW, nodes: m.nodes.filter((n) => n.lane === lane && n.kind !== "hosting").sort((a, b) => STACK.indexOf(a.id) - STACK.indexOf(b.id)) }));
-  const tallest = Math.max(1, ...cols.map((c) => c.nodes.length));
-  const bodyH = Math.max(tallest * BOX_H + (tallest - 1) * GAP + 80, 300);
+  const order = (n) => (STACK.includes(n.id) ? STACK.indexOf(n.id) : 100);
+  const drawn = m.nodes.filter((n) => n.kind !== "hosting");
+  const lanes = ["client", "server", "data", "outside"].filter((l) => drawn.some((n) => n.lane === l));
+  const groupOf = Object.fromEntries((m.groups || []).map((g) => [g.id, g]));
+  const cols = []; // sub-columns, left to right
+  const bands = [];
+  let x = PAD;
+  for (const lane of lanes) {
+    const nodes = drawn.filter((n) => n.lane === lane);
+    if (m.source !== "ai") nodes.sort((a, b) => order(a) - order(b));
+    // Units: each group as one block, each loose part on its own.
+    const units = [];
+    for (const n of nodes) {
+      const g = n.group && groupOf[n.group];
+      const u = g && units.find((u) => u.group === g);
+      if (u) u.nodes.push(n); else units.push({ group: g || null, nodes: [n] });
+    }
+    const unitH = (u) => u.nodes.length * (BOX_H + VGAP) - VGAP + (u.group ? GROUP_HEAD + GROUP_PAD * 2 : 0);
+    const S = nodes.length <= 4 ? 1 : nodes.length <= 9 ? 2 : 3;
+    const subs = Array.from({ length: Math.min(S, units.length) }, () => ({ units: [], h: 0 }));
+    // Keep reading order: fill sub-columns left to right, opening the next one when this one is taller than the target.
+    const target = units.reduce((s, u) => s + unitH(u) + VGAP, 0) / subs.length;
+    let si = 0;
+    for (const u of units) {
+      if (subs[si].units.length && subs[si].h + unitH(u) / 2 > target && si < subs.length - 1) si++;
+      subs[si].units.push(u);
+      subs[si].h += (subs[si].units.length > 1 ? VGAP + 10 : 0) + unitH(u);
+    }
+    bands.push({ lane, x, w: subs.length * SUB_W, first: cols.length });
+    for (const s of subs) { cols.push({ lane, x, units: s.units, h: s.h }); x += SUB_W; }
+  }
+  const W = Math.max(920, x + PAD);
+  // A small project still fills the sheet: spread the spare width over the columns.
+  const extra = (W - PAD - x) / Math.max(1, cols.length);
+  cols.forEach((c, i) => (c.x += extra * i));
+  cols.forEach((c, i) => (c.w = (cols[i + 1] ? cols[i + 1].x : W - PAD) - c.x));
+  bands.forEach((b, i) => { b.x = cols[b.first].x; b.w = (bands[i + 1] ? cols[bands[i + 1].first].x : W - PAD) - b.x; });
+  const tallest = Math.max(120, ...cols.map((c) => c.h));
+  const bodyH = tallest + 90;
   const H = HEAD + bodyH + FOOT;
   const pos = {};
+  const frames = [];
   cols.forEach((c, ci) => {
-    const stackH = c.nodes.length * BOX_H + (c.nodes.length - 1) * GAP;
-    let y = HEAD + (bodyH - stackH) / 2;
-    c.nodes.forEach((n, i) => {
-      // Small stagger: a drawing, not a grid of cards.
-      const x = c.x + (c.w - boxW) / 2 + (ci % 2 ? 6 : -6);
-      pos[n.id] = { x, y, w: boxW, h: BOX_H, col: ci, idx: i, cx: x + boxW / 2, cy: y + BOX_H / 2 };
-      y += BOX_H + GAP;
+    const colW = c.w;
+    let y = HEAD + 22 + (bodyH - 40 - c.h) / 2;
+    const bx = c.x + (colW - BOX_W) / 2;
+    c.units.forEach((u, ui) => {
+      if (ui) y += VGAP + 10;
+      const top = y;
+      if (u.group) y += GROUP_HEAD + GROUP_PAD;
+      u.nodes.forEach((n, i) => {
+        if (i) y += VGAP;
+        pos[n.id] = { x: bx, y, w: BOX_W, h: BOX_H, col: ci, cx: bx + BOX_W / 2, cy: y + BOX_H / 2 };
+        y += BOX_H;
+      });
+      if (u.group) { y += GROUP_PAD; frames.push({ group: u.group, x: bx - 14, y: top, w: BOX_W + 28, h: y - top }); }
     });
   });
-  const edges = m.edges.filter((e) => pos[e.from] && pos[e.to]).map((e, k) => ({ ...e, pts: route(pos[e.from], pos[e.to], k) }));
-  return { W, H, HEAD, bodyH, cols, pos, edges, colW };
+  const L = { W, H, HEAD, bodyH, cols, bands, pos, frames };
+  L.edges = routeAll(m.edges.filter((e) => pos[e.from] && pos[e.to]), L);
+  return L;
 }
 
-function route(a, b, k) {
-  if (a.col === b.col) {
-    const [top, bot] = a.y < b.y ? [a, b] : [b, a];
-    let pts;
-    if (Math.abs(a.idx - b.idx) === 1) pts = [[top.cx, top.y + top.h], [bot.cx, bot.y]];
-    else {
-      const gx = Math.max(top.x + top.w, bot.x + bot.w) + 16 + (k % 3) * 6;
-      pts = [[top.x + top.w, top.cy], [gx, top.cy], [gx, bot.cy], [bot.x + bot.w, bot.cy]];
+/** Orthogonal pipes. Ports are spread along a side so a busy part fans out cleanly, and a pipe that
+ *  crosses other columns finds a free corridor between their parts instead of running through them. */
+function routeAll(edges, L) {
+  const { pos, cols, frames } = L;
+  const plan = edges.map((e) => {
+    const a = pos[e.from], b = pos[e.to];
+    if (a.col === b.col) return { e, a, b, kind: "same" };
+    return { e, a, b, kind: a.col < b.col ? "right" : "left" };
+  });
+  // Ports: per (node, side), sorted by where the other end is.
+  const ports = {};
+  const addPort = (id, side, p, other) => ((ports[id + side] ||= []).push({ p, other }));
+  for (const p of plan) {
+    if (p.kind === "right") { addPort(p.e.from, "R", p, p.b.cy); addPort(p.e.to, "L", p, p.a.cy); }
+    if (p.kind === "left") { addPort(p.e.from, "L", p, p.b.cy); addPort(p.e.to, "R", p, p.a.cy); }
+  }
+  const portY = {};
+  for (const [key, list] of Object.entries(ports)) {
+    list.sort((u, v) => u.other - v.other);
+    const n = list.length, box = pos[key.slice(0, -1)];
+    list.forEach((it, i) => { portY[key + "|" + plan.indexOf(it.p)] = box.cy + (n === 1 ? 0 : (i - (n - 1) / 2) * Math.min(12, (BOX_H - 24) / (n - 1))); });
+  }
+  const blocked = (ci) => [
+    ...Object.values(pos).filter((p) => p.col === ci).map((p) => [p.y - 8, p.y + p.h + 8]),
+    ...frames.filter((f) => Object.values(pos).some((p) => p.col === ci && p.y >= f.y && p.y <= f.y + f.h && Math.abs(p.x - f.x - 14) < 2)).map((f) => [f.y - 6, f.y + f.h + 6]),
+  ];
+  const corridor = (c0, c1, want) => {
+    const busy = [];
+    for (let c = c0 + 1; c < c1; c++) busy.push(...blocked(c));
+    if (!busy.length) return want;
+    // Look for a free gap near the straight line; past that, the pipe runs behind the parts
+    // (like a hidden line on a drawing) rather than looping round the whole sheet.
+    let best = null;
+    for (let y = want - 90; y <= want + 90; y += 3) {
+      if (busy.some(([s, t]) => y > s && y < t)) continue;
+      if (best === null || Math.abs(y - want) < Math.abs(best - want)) best = y;
     }
-    return a === top ? pts : pts.reverse();
-  }
-  const [l, r] = a.col < b.col ? [a, b] : [b, a];
-  const sx = l.x + l.w, ex = r.x;
-  let pts;
-  if (Math.abs(l.cy - r.cy) < 2) pts = [[sx, l.cy], [ex, r.cy]];
-  else {
-    const mid = sx + (ex - sx) * 0.5;
-    pts = [[sx, l.cy], [mid, l.cy], [mid, r.cy], [ex, r.cy]];
-  }
-  return a === l ? pts : pts.reverse();
+    return best ?? want;
+  };
+  const lane = {}; // channel slots per gap
+  return plan.map((p, i) => {
+    const { a, b, e } = p;
+    let pts;
+    if (p.kind === "same") {
+      const [top, bot] = a.y < b.y ? [a, b] : [b, a];
+      const between = Object.values(pos).some((q) => q.col === a.col && q.y > top.y && q.y < bot.y);
+      const g = Math.round(top.x + top.w + 16 + ((lane["g" + a.col] = (lane["g" + a.col] || 0) + 1) - 1) * 5);
+      pts = between ? [[top.x + top.w, top.cy + 10], [g, top.cy + 10], [g, bot.cy - 10], [bot.x + bot.w, bot.cy - 10]] : [[top.cx, top.y + top.h], [bot.cx, bot.y]];
+      if (a !== top) pts.reverse();
+      return { ...e, pts };
+    }
+    const right = p.kind === "right";
+    const ay = portY[e.from + (right ? "R" : "L") + "|" + i], by = portY[e.to + (right ? "L" : "R") + "|" + i];
+    const sx = right ? a.x + a.w : a.x, ex = right ? b.x : b.x + b.w;
+    const [c0, c1] = right ? [a.col, b.col] : [b.col, a.col];
+    const slot = (k) => ((lane[k] = (lane[k] || 0) + 1) - 1);
+    if (Math.abs(c1 - c0) === 1) {
+      const gapL = right ? sx : ex, gapR = right ? ex : sx;
+      const mid = (gapL + gapR) / 2 + ((slot("m" + c0) % 7) - 3) * 4;
+      pts = Math.abs(ay - by) < 1 ? [[sx, ay], [ex, by]] : [[sx, ay], [mid, ay], [mid, by], [ex, by]];
+    } else {
+      const yc = corridor(c0, c1, (ay + by) / 2) + ((slot("c" + c0 + "-" + c1) % 5) - 2) * 4;
+      const x1 = sx + (right ? 1 : -1) * (14 + (slot("o" + a.col + (right ? "R" : "L")) % 5) * 4);
+      const x2 = ex + (right ? -1 : 1) * (14 + (slot("i" + b.col + (right ? "L" : "R")) % 5) * 4);
+      pts = [[sx, ay], [x1, ay], [x1, yc], [x2, yc], [x2, by], [ex, by]];
+    }
+    return { ...e, pts };
+  });
 }
 
 /** Orthogonal polyline with rounded corners. */
-function roundPath(pts, r = 10) {
+function roundPath(pts, r = 9) {
   const p = pts.filter((q, i) => i === 0 || q[0] !== pts[i - 1][0] || q[1] !== pts[i - 1][1]);
   if (p.length < 2) return "";
   let d = `M${p[0][0]},${p[0][1]}`;
@@ -396,21 +500,13 @@ function roundPath(pts, r = 10) {
 
 /** The way a request travels from one part to another: along the pipes, through any parts between. */
 function travelPoints(from, to) {
-  if (from === to || !layout.pos[from] || !layout.pos[to]) return null;
-  const adj = {};
-  for (const e of layout.edges) { (adj[e.from] ||= []).push(e.to); (adj[e.to] ||= []).push(e.from); }
-  const prev = { [from]: null }; const queue = [from];
-  while (queue.length) { const n = queue.shift(); if (n === to) break; for (const x of adj[n] || []) if (!(x in prev)) { prev[x] = n; queue.push(x); } }
-  if (!(to in prev)) return [[layout.pos[from].cx, layout.pos[from].cy], [layout.pos[to].cx, layout.pos[to].cy]];
-  const hops = []; for (let n = to; n !== null; n = prev[n]) hops.unshift(n);
-  const pts = [[layout.pos[from].cx, layout.pos[from].cy]];
-  for (let i = 0; i < hops.length - 1; i++) {
-    const a = hops[i], b = hops[i + 1];
-    const e = layout.edges.find((e) => e.from === a && e.to === b) || layout.edges.find((e) => e.from === b && e.to === a);
-    const seg = e.from === a ? e.pts : [...e.pts].reverse();
-    pts.push(...seg, [layout.pos[b].cx, layout.pos[b].cy]);
-  }
-  return pts;
+  const P = layout.pos;
+  if (from === to || !P[from] || !P[to]) return null;
+  // Along the pipe between the two parts, in either direction.
+  const e = layout.edges.find((e) => e.from === from && e.to === to) || layout.edges.find((e) => e.from === to && e.to === from);
+  if (e) return [[P[from].cx, P[from].cy], ...(e.from === from ? e.pts : [...e.pts].reverse()), [P[to].cx, P[to].cy]];
+  // No pipe between them: a direct elbow.
+  return [[P[from].cx, P[from].cy], [P[to].cx, P[from].cy], [P[to].cx, P[to].cy]];
 }
 
 // =====================================================================
@@ -423,20 +519,31 @@ const el = (tag, attrs = {}, parent) => {
   return n;
 };
 const txt = (parent, x, y, cls, s, extra = {}) => { const t = el("text", { x, y, class: cls, ...extra }, parent); t.textContent = s; return t; };
-const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+
+function caption(n) {
+  if (n.fork) return n.fork.question;
+  const word = KIND_WORD[n.kind] || "Part";
+  if (n.group) {
+    const same = model.nodes.filter((m) => m.group === n.group && m.kind === n.kind);
+    if (same.length > 1) return `${word} ${same.indexOf(n) + 1} of ${same.length}`;
+  }
+  return word;
+}
 
 function drawMap() {
   const svg = document.getElementById("map");
   svg.innerHTML = "";
-  const { W, H, cols, pos, edges } = layout;
+  const { W, H, bands, pos, edges, frames } = layout;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.style.minWidth = Math.min(W, 1400) * 0.72 + "px";
   const defs = el("defs", {}, svg);
   const pat = el("pattern", { id: "hatch", width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
   el("line", { x1: 0, y1: 0, x2: 0, y2: 7, class: "hatch-line" }, pat);
 
   el("rect", { x: 0, y: 0, width: W, height: H, fill: "var(--sheet)", class: "bg" }, svg);
-  // Column bands: data is drawn hatched, like a cut section; the outside world sits past a property line.
-  cols.forEach((c, i) => {
+  // Bands: data is drawn hatched, like a cut section; the outside world sits past a property line.
+  bands.forEach((c, i) => {
     if (c.lane === "data") el("rect", { x: c.x, y: layout.HEAD - 8, width: c.w, height: layout.bodyH + 8, fill: "url(#hatch)" }, svg);
     if (i > 0) el("line", { x1: c.x, y1: 14, x2: c.x, y2: H - FOOT + 4, class: "col-rule" + (c.lane === "outside" ? " property" : "") }, svg);
     txt(svg, c.x + 18, 34, "col-no", String(i + 1).padStart(2, "0"));
@@ -447,19 +554,24 @@ function drawMap() {
 
   // Hosting: a boundary drawn around the code it runs.
   const host = model.nodes.find((n) => n.kind === "hosting");
-  if (host) {
-    const around = cols.filter((c) => c.lane === "server" || (c.lane === "client" && /vercel|netlify/i.test(host.label)));
-    if (around.length) {
-      const x0 = Math.min(...around.map((c) => c.x)) + 8, x1 = Math.max(...around.map((c) => c.x + c.w)) - 8;
-      const y0 = layout.HEAD + 2, y1 = layout.HEAD + layout.bodyH - 14;
-      el("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 6, class: "enclosure" }, svg);
-      const label = `RUNS ON ${host.label.toUpperCase()}`;
-      const tw = label.length * 7.2 + 40;
-      const g = el("g", { class: "enclosure-tab" + (selected === host.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": `Hosting: ${host.label}. Show the decision.`, "data-node": host.id }, svg);
-      el("rect", { x: x0 + 18, y: y1 - 11, width: tw, height: 22, rx: 3 }, g);
-      mark(g, x0 + 32, y1, host.fork?.status, 4);
-      txt(g, x0 + 44, y1 + 4, "", label);
-    }
+  const around = host ? bands.filter((c) => c.lane === "server" || (c.lane === "client" && /vercel|netlify/i.test(host.label))) : [];
+  if (host && around.length) {
+    const x0 = Math.min(...around.map((c) => c.x)) + 8, x1 = Math.max(...around.map((c) => c.x + c.w)) - 8;
+    const y0 = layout.HEAD + 2, y1 = layout.HEAD + layout.bodyH - 14;
+    el("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 6, class: "enclosure" }, svg);
+    const label = `RUNS ON ${host.label.toUpperCase()}`;
+    const tw = label.length * 7.2 + 40;
+    const g = el("g", { class: "enclosure-tab" + (selected === host.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": `Hosting: ${host.label}. Show the decision.`, "data-node": host.id }, svg);
+    el("rect", { x: x0 + 18, y: y1 - 11, width: tw, height: 22, rx: 3 }, g);
+    mark(g, x0 + 32, y1, host.fork?.status, 4);
+    txt(g, x0 + 44, y1 + 4, "", label);
+  }
+
+  // Groups: parts that belong together share a frame, labelled like a drawing callout.
+  for (const f of frames) {
+    el("rect", { x: f.x, y: f.y, width: f.w, height: f.h, rx: 4, class: "group-frame" }, svg);
+    txt(svg, f.x + 12, f.y + 19, "group-name", clip(f.group.label.toUpperCase(), 24));
+    if (f.group.note) txt(svg, f.x + 12, f.y + 35, "group-note", clip(f.group.note, Math.floor((f.w - 20) / 5.7)));
   }
 
   // Pipes, then the request's trail, then the packet, then the parts on top.
@@ -470,7 +582,7 @@ function drawMap() {
     const ang = Math.atan2(ey - py, ex - px);
     const s = 6;
     el("path", { d: `M${ex},${ey} L${ex - s * Math.cos(ang - 0.45)},${ey - s * Math.sin(ang - 0.45)} L${ex - s * Math.cos(ang + 0.45)},${ey - s * Math.sin(ang + 0.45)}Z`, class: "pipe-end" }, pipes);
-    el("circle", { cx: e.pts[0][0], cy: e.pts[0][1], r: 2.6, class: "pipe-end" }, pipes);
+    el("circle", { cx: e.pts[0][0], cy: e.pts[0][1], r: 2.4, class: "pipe-end" }, pipes);
   }
   el("g", { id: "trail" }, svg);
   const packet = el("g", { id: "packet", style: "display:none" }, svg);
@@ -482,20 +594,21 @@ function drawMap() {
     const p = pos[n.id];
     if (!p) continue;
     const g = el("g", { class: "part" + (n.fork ? "" : " plain"), transform: `translate(${p.x},${p.y})`, tabindex: 0, role: "button", "data-node": n.id, "aria-label": `${n.label}. ${n.role}.${n.fork ? ` Chosen over ${n.fork.alternatives.join(", ")}.` : ""} Show details.` }, parts);
+    el("title", {}, g).textContent = `${n.label}: ${n.role}`;
     el("rect", { x: -6, y: -6, width: p.w + 12, height: p.h + 12, class: "halo" }, g);
     el("rect", { width: p.w, height: p.h, class: "frame" }, g);
-    el("rect", { width: 4, height: p.h, class: "tab" }, g);
-    txt(g, 16, 21, "q", clip((n.fork?.question || "Your code").toUpperCase(), Math.floor((p.w - 44) / 7.6)));
-    txt(g, 16, 45, "name", clip(n.label, 19));
+    if (n.fork) el("rect", { width: 4, height: p.h, class: "tab" }, g);
+    txt(g, 16, 21, "q", clip(caption(n).toUpperCase(), Math.floor((p.w - 40) / 7.6)));
+    txt(g, 16, 44, "name" + (n.label.length > 16 ? " small" : ""), clip(n.label, n.label.length > 16 ? 21 : 18));
     if (n.fork) {
       // A tiny fork: the solid stem is what you took, the dashed branch is what you passed on.
-      el("path", { d: "M16 63 h9", class: "over-line" }, g);
-      el("path", { d: "M16 63 q6 0 9 -6", class: "over-line alt" }, g);
-      el("circle", { cx: 16, cy: 63, r: 2.2, class: "over-dot" }, g);
-      txt(g, 31, 67, "over", clip("over " + n.fork.alternatives.join(", "), Math.floor((p.w - 40) / 6.4)));
+      el("path", { d: "M16 61 h9", class: "over-line" }, g);
+      el("path", { d: "M16 61 q6 0 9 -6", class: "over-line alt" }, g);
+      el("circle", { cx: 16, cy: 61, r: 2.2, class: "over-dot" }, g);
+      txt(g, 31, 65, "over", clip("over " + n.fork.alternatives.join(", "), Math.floor((p.w - 36) / 6.3)));
       mark(g, p.w - 14, 16, n.fork.status, 5);
     } else {
-      txt(g, 16, 67, "over", clip(n.fileCount ? `${n.fileCount} file${n.fileCount === 1 ? "" : "s"}` : n.role, 30));
+      txt(g, 16, 65, "over", clip(n.role, Math.floor((p.w - 22) / 6.3)));
     }
     el("g", { class: "badges" }, g);
   }
@@ -504,10 +617,10 @@ function drawMap() {
   const fy = H - FOOT + 4;
   el("line", { x1: PAD, y1: fy, x2: W - PAD, y2: fy, class: "tb-line" }, svg);
   const lg = el("g", { class: "legend" }, svg);
-  mark(lg, PAD + 14, fy + 26, "inferred", 5); txt(lg, PAD + 26, fy + 30, "", "inferred from code");
-  mark(lg, PAD + 160, fy + 26, "confirmed", 5); txt(lg, PAD + 172, fy + 30, "", "confirmed by you");
-  el("path", { d: `M${PAD + 296} ${fy + 26} h16`, class: "pipe" }, lg); txt(lg, PAD + 318, fy + 30, "", "calls");
-  const cells = [["PROJECT", model.project.name], ["SHEET", "How it works"], ["DRAWN", new Date(model.generatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })], ["BY", "forkpoint explain"]];
+  mark(lg, PAD + 14, fy + 26, "inferred", 5); txt(lg, PAD + 26, fy + 30, "", "reason inferred");
+  mark(lg, PAD + 146, fy + 26, "confirmed", 5); txt(lg, PAD + 158, fy + 30, "", "confirmed by you");
+  el("path", { d: `M${PAD + 286} ${fy + 26} h16`, class: "pipe" }, lg); txt(lg, PAD + 308, fy + 30, "", "calls");
+  const cells = [["PROJECT", model.project.name], ["SHEET", "How it works"], ["DRAWN", new Date(model.generatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })], ["BY", model.source === "ai" ? "your AI + forkpoint" : "forkpoint scan"]];
   let cx = W - PAD;
   for (const [label, value] of cells.reverse()) {
     const w = Math.max(86, value.length * 7.4 + 24);
@@ -516,10 +629,9 @@ function drawMap() {
     txt(svg, cx + 10, fy + 18, "tb-label", label);
     txt(svg, cx + 10, fy + 37, "tb-value", clip(value, 26));
   }
-  // The sheet border with zone ticks, like a drawing.
   el("rect", { x: 6, y: 6, width: W - 12, height: H - 12, class: "border-outer" }, svg);
   el("rect", { x: 11, y: 11, width: W - 22, height: H - 22, class: "border-inner" }, svg);
-  cols.forEach((c, i) => {
+  bands.forEach((c, i) => {
     if (i > 0) { el("line", { x1: c.x, y1: 6, x2: c.x, y2: 11, class: "tick" }, svg); el("line", { x1: c.x, y1: H - 11, x2: c.x, y2: H - 6, class: "tick" }, svg); }
   });
 
@@ -571,7 +683,8 @@ function paintFlow(animateLast) {
   for (let i = 1; i <= step; i++) {
     const pts = travelPoints(f.steps[i - 1].node, f.steps[i].node);
     if (!pts) continue;
-    const path = el("path", { d: roundPath(pts), class: "trail" }, trail);
+    // The newest hop is drawn strongest; older ones fade, so a long request stays readable.
+    const path = el("path", { d: roundPath(pts), class: "trail" + (i === step ? "" : i === step - 1 ? " prev" : " old") }, trail);
     if (i === step && animateLast && !reduced) animateAlong(path, packet);
   }
   if (!(animateLast && !reduced && step > 0 && travelPoints(f.steps[step - 1].node, f.steps[step].node))) {
@@ -638,7 +751,7 @@ function renderControls() {
     <button class="play" id="play" type="button" ${f ? "" : "disabled"} aria-label="${playing ? "Pause" : "Play the request"}">${playing ? PAUSE_ICON : PLAY_ICON}</button>
     <div>
       <div class="tickets" role="group" aria-label="Request to play">
-        ${model.flows.map((fl, i) => `<button class="ticket" type="button" data-flow="${i}" aria-pressed="${i === flowIndex}"><b>${esc(fl.method)}</b>${esc(fl.path)}</button>`).join("")}
+        ${model.flows.map((fl, i) => `<button class="ticket" type="button" data-flow="${i}" aria-pressed="${i === flowIndex}">${fl.method ? `<b>${esc(fl.method)}</b>${esc(fl.path)}` : `<b>${i + 1}</b>${esc(fl.title)}`}</button>`).join("")}
       </div>
     </div>
     <span class="spacer"></span>
@@ -666,7 +779,7 @@ function renderStep() {
   scrub.innerHTML = f.steps.map((s, i) => `<button type="button" data-step="${i}" class="${i < step ? "done" : i === step ? "now" : ""}" aria-label="Step ${i + 1}: ${esc(s.say.replace(/`/g, ""))}"><span>${i + 1}</span></button>`).join("");
   scrub.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => { pause(); go(Number(b.dataset.step), true); renderControls(); }));
   if (step < 0) {
-    card.innerHTML = `<div class="hint"><span class="num"></span><div><strong>Walk an interviewer through ${esc(f.title)}</strong>Press play and follow the orange dot. Each part lights up with the exact file and line. Say each step out loud as it appears: that is your answer to "how does it work?". Keys: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> step.</div></div>`;
+    card.innerHTML = `<div class="hint"><span class="num"></span><div><strong>Walk an interviewer through: ${esc(f.title)}</strong>${f.trigger ? `It starts when ${esc(f.trigger[0].toLowerCase() + f.trigger.slice(1).replace(/\.$/, ""))}. ` : ""}Press play and follow the orange dot. Each part lights up with the exact file and line. Say each step out loud as it appears: that is your answer to "how does it work?". Keys: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> step.</div></div>`;
     return;
   }
   const s = f.steps[step];
@@ -696,40 +809,53 @@ function select(id) {
   renderPanel();
 }
 
+const SOURCE_WORD = {
+  code: ["Read from your code", "Your code says this. Is that how you'd put it?"],
+  docs: ["From your project's docs", "Your docs say this. Is that how you'd put it?"],
+  commit: ["From a commit message", "A commit says this. Is that how you'd put it?"],
+  guess: ["The usual reason, a guess", "This is the usual reason for this choice. Was it yours?"],
+};
+
 function renderPanel() {
   const box = document.getElementById("panel");
   const n = model.nodes.find((x) => x.id === selected);
-  if (!n) return renderOverview(box);
+  box.classList.toggle("open", !!n);
+  box.setAttribute("aria-hidden", n ? "false" : "true");
+  if (!n) { box.innerHTML = ""; return; }
   const f = n.fork;
   const lane = LANE[n.lane];
   const stepsHere = flow() ? flow().steps.map((s, i) => (s.node === n.id ? i : -1)).filter((i) => i >= 0) : [];
   const ev = f?.evidence?.[0];
+  const src = SOURCE_WORD[f?.source || "guess"];
+  const statusWord = f && f.status === "inferred" ? src[0] : f ? STATUS_WORD[f.status] : "";
+  const group = n.group && (model.groups || []).find((g) => g.id === n.group);
   box.innerHTML = `
     <button class="btn iconbtn close" id="close" type="button" aria-label="Close">✕</button>
-    <div class="kicker">${String(layout.cols.findIndex((c) => c.lane === n.lane) + 1 || 4).padStart(2, "0")} · ${esc(lane.name)}</div>
-    <h2>${esc(f ? f.question : n.label)}</h2>
+    <div class="kicker">${esc(lane.name)}${group ? ` · ${esc(group.label)}` : ""}</div>
+    <h2>${esc(n.label)}</h2>
     <p class="role">${esc(n.role)}.</p>
     ${f ? `
+      <h3>${esc(f.question)}</h3>
       <ul class="fork" aria-label="The choice">
         <li class="took">${esc(f.chosen)}<span class="n">chosen</span></li>
         ${f.alternatives.map((a) => `<li>${esc(a)}</li>`).join("")}
       </ul>
       <h3>Why</h3>
-      <span class="status ${f.status}"><i></i>${STATUS_WORD[f.status]}</span>
+      <span class="status ${f.status}"><i></i>${esc(statusWord)}</span>
       ${editing ? `
         <p class="ask" style="margin-top:12px">Say it the way you would in an interview: what did it give you, and what did it cost?</p>
         <textarea id="reason" maxlength="600" aria-label="Your reason">${f.status === "inferred" ? "" : esc(f.reason)}</textarea>
         <div class="row"><button class="btn ink" id="save" type="button">Save my reason</button><button class="link" id="cancel" type="button">Cancel</button></div>` : `
         <p class="reason ${f.status === "inferred" ? "" : "yours"}">${esc(f.reason[0].toUpperCase() + f.reason.slice(1).replace(/[.\s]+$/, ""))}.</p>
         ${f.status === "inferred"
-          ? `<p class="ask">This is the usual reason, guessed from your code. Was it yours?</p>
+          ? `<p class="ask">${esc(src[1])}</p>
              <div class="row"><button class="btn ink" id="confirm" type="button">Yes, that's why</button><button class="btn" id="edit" type="button">Write my own</button></div>`
-          : `<div class="row"><button class="link" id="edit" type="button">Edit</button>${f.status === "confirmed" ? `<button class="link" id="undo" type="button">Back to the guess</button>` : ""}</div>`}`}
+          : `<div class="row"><button class="link" id="edit" type="button">Edit</button>${f.status === "confirmed" ? `<button class="link" id="undo" type="button">Back to the inferred reason</button>` : ""}</div>`}`}
       ${ev ? `<h3>Evidence</h3>
-        <div class="evidence">Seen in <code>${esc(ev.where)}</code></div>
+        <div class="evidence"><code>${esc(ev.where)}</code></div>
         ${ev.commit ? `<div class="commit"><div class="msg">“${esc(ev.commit.subject)}”</div><div class="meta">${esc(ev.commit.hash)} · ${esc(new Date(ev.commit.date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }))} · the commit that brought it in</div></div>` : ""}` : ""}
     ` : ""}
-    ${stepsHere.length ? `<h3>In the request</h3><div class="stepchips">${stepsHere.map((i) => `<button class="stepchip" type="button" data-go="${i}" aria-label="Go to step ${i + 1}">${i + 1}</button>`).join("")}</div>` : ""}
+    ${stepsHere.length ? `<h3>In “${esc(flow().title)}”</h3><div class="stepchips">${stepsHere.map((i) => `<button class="stepchip" type="button" data-go="${i}" aria-label="Go to step ${i + 1}">${i + 1}</button>`).join("")}</div>` : ""}
     ${n.files.length ? `<h3>Files</h3><ul class="files">${n.files.slice(0, 6).map((p) => `<li><code>${esc(p)}</code></li>`).join("")}</ul>${n.fileCount > 6 ? `<p class="evidence" style="margin-top:6px">and ${n.fileCount - 6} more</p>` : ""}` : ""}`;
   box.querySelector("#close").onclick = () => select(n.id);
   const on = (id, fn) => { const b = box.querySelector(id); if (b) b.onclick = fn; };
@@ -741,21 +867,32 @@ function renderPanel() {
   box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { pause(); go(Number(b.dataset.go), true); renderControls(); }));
 }
 
-function renderOverview(box) {
+const ASK = "Map this project with Forkpoint";
+
+function renderSide() {
+  const box = document.getElementById("side");
+  if (!box) return;
   const forks = model.nodes.filter((n) => n.fork);
   const mine = forks.filter((n) => n.fork.status !== "inferred");
   const next = forks.find((n) => n.fork.status === "inferred");
   box.innerHTML = `
-    <div class="kicker">Two questions, two minutes</div>
-    <h2>Explain it like you built it</h2>
-    <p class="role">Because you did.</p>
-    <div class="q2"><strong>What did you build, and why?</strong><span>Read the sheet left to right. Each part shows what you chose and what you chose it over. Click one for the reason.</span></div>
-    <div class="q2"><strong>How does it work?</strong><span>Press play below and follow one real request through your files.</span></div>
-    <h3>Reasons in your own words</h3>
+    <div class="kicker">Reasons in your own words</div>
     <div class="tally" aria-hidden="true">${forks.map((n) => `<i class="${n.fork.status !== "inferred" ? "on" : ""}"></i>`).join("")}</div>
-    <p class="evidence">${mine.length} of ${forks.length} confirmed. Guessed reasons are a start; your own words are what you'll remember under pressure.</p>
-    ${next ? `<div class="row"><button class="btn ink" id="next" type="button">Check “${esc(next.fork.question)}”</button></div>` : ""}`;
+    <p class="evidence">${mine.length} of ${forks.length} confirmed${forks.length ? ". Your own words are what you'll remember under pressure." : "."}</p>
+    <div class="row">${next ? `<button class="btn ink" id="next" type="button">Check “${esc(clip(next.fork.question, 24))}”</button>` : ""}
+    <button class="btn" id="export" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save as image</button></div>`;
   if (next) box.querySelector("#next").onclick = () => select(next.id);
+  box.querySelector("#export").onclick = exportImage;
+}
+
+function sourceLine() {
+  if (model.source === "ai") {
+    const m = model.mapped || {};
+    const when = new Date(m.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    const fresh = m.commitsSince === 0 ? "Up to date with your code." : m.commitsSince > 0 ? `${m.commitsSince} commit${m.commitsSince === 1 ? "" : "s"} since. Ask your AI to <q>${ASK}</q> again to refresh it.` : "";
+    return `<p class="source ai"><i></i><span>Mapped by your AI${m.by && m.by !== "file" ? ` (${esc(m.by)})` : ""} from the code on ${esc(when)}${m.commit ? ` at <code>${esc(m.commit.slice(0, 7))}</code>` : ""}. ${fresh}</span></p>`;
+  }
+  return `<div class="source scan"><i></i><span><strong>This is a quick scan.</strong> It only sees packages and routes, so a big system looks small. For the full map, ask the AI assistant in your editor: <q>${ASK}</q></span><button class="btn" id="copy-ask" type="button">Copy</button></div>`;
 }
 
 async function saveNote(node, reason) {
@@ -768,6 +905,7 @@ async function saveNote(node, reason) {
     drawMap();
     paintFlow(false);
     renderPanel();
+    renderSide();
     toast(reason ? "Saved as your reason" : "Back to the guessed reason");
   } catch (err) { toast(err.message); }
 }
@@ -805,32 +943,33 @@ function exportImage() {
 // =====================================================================
 function renderAll() {
   if (!model.nodes.length) {
-    app.innerHTML = `<div class="empty"><h1>Nothing to draw yet</h1><p>Forkpoint reads package.json, requirements.txt, go.mod and your source files to draw the map. It found ${model.scanned} source files in <code>${esc(model.project.root)}</code> but no framework, database or service it knows.</p></div>`;
+    app.innerHTML = `<div class="empty"><h1>Nothing to draw yet</h1><p>A quick scan found ${model.scanned} source files in <code>${esc(model.project.root)}</code> but no framework, database or service it knows. Ask the AI assistant in your editor: <q>${ASK}</q>. It reads the code and draws the real map here.</p></div>`;
     return;
   }
   layout = computeLayout(model);
   app.innerHTML = `
     <section class="intro">
-      <div style="flex:1">
+      <div class="lede">
         <h1>How ${esc(model.project.name)} works</h1>
         <p>${esc(model.summary)}</p>
+        ${sourceLine()}
       </div>
-      <div class="actions"><button class="btn" id="export" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save as image</button></div>
+      <div class="side" id="side"></div>
     </section>
-    <section class="stage">
-      <div class="sheet"><svg id="map" role="img" aria-label="Architecture of ${esc(model.project.name)}"></svg></div>
-      <aside class="panel" id="panel" aria-live="polite"></aside>
-    </section>
-    <section class="player" aria-label="Play one request">
+    <section class="sheet"><svg id="map" role="img" aria-label="Architecture of ${esc(model.project.name)}"></svg></section>
+    <section class="player" aria-label="Play a request">
       <div class="controls" id="controls"></div>
       <div class="scrub" id="scrub"></div>
       <div id="stepcard" class="step"></div>
-    </section>`;
-  document.getElementById("export").onclick = exportImage;
+    </section>
+    <aside class="drawer" id="panel" aria-live="polite" aria-hidden="true"></aside>`;
+  const copy = document.getElementById("copy-ask");
+  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(ASK); toast("Copied. Paste it into your AI chat"); } catch { toast(ASK); } };
   drawMap();
   const svg = document.getElementById("map");
   svg.classList.add("first");
   setTimeout(() => svg.classList.remove("first"), 1400);
+  renderSide();
   renderPanel();
   renderPlayer();
   paintFlow(false);
