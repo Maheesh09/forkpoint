@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forkpoint</title>
+<style>
+  :root {
+    --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #78716c; --line: #e7e5e4;
+    --accent: #4f46e5; --accent-soft: #eef2ff;
+    --strong: #15803d; --strong-soft: #dcfce7; --weak: #b45309; --weak-soft: #fef3c7;
+    --gap: #b91c1c; --gap-soft: #fee2e2; --pending: #6366f1; --pending-soft: #e0e7ff;
+    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c0a09; --panel: #1c1917; --ink: #f5f5f4; --muted: #a8a29e; --line: #292524;
+      --accent: #818cf8; --accent-soft: #1e1b4b;
+      --strong: #4ade80; --strong-soft: #052e16; --weak: #fbbf24; --weak-soft: #422006;
+      --gap: #f87171; --gap-soft: #450a0a; --pending: #a5b4fc; --pending-soft: #1e1b4b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  .logo { font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .logo span { color: var(--accent); }
+  .project { color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { border: 0; background: none; color: var(--muted); font: inherit; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  h2 { font-size: 16px; margin: 28px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+  .stat .n { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; }
+  .stat .l { color: var(--muted); font-size: 13px; }
+  .score { display: flex; align-items: center; gap: 20px; }
+  .ring { --p: 0; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); }
+  .ring div { width: 72px; height: 72px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-size: 22px; font-weight: 700; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .pill.strong { background: var(--strong-soft); color: var(--strong); }
+  .pill.weak { background: var(--weak-soft); color: var(--weak); }
+  .pill.gap { background: var(--gap-soft); color: var(--gap); }
+  .pill.pending { background: var(--pending-soft); color: var(--pending); }
+  .pill.cat { background: var(--line); color: var(--muted); font-weight: 500; }
+  .pill.solid { background: var(--strong-soft); color: var(--strong); }
+  .pill.partial { background: var(--weak-soft); color: var(--weak); }
+  .pill.missed { background: var(--gap-soft); color: var(--gap); }
+  .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); margin-top: 6px; }
+  .bar i { display: block; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .item { cursor: pointer; transition: border-color .15s; }
+  .item:hover { border-color: var(--accent); }
+  .item .t { font-weight: 600; }
+  .item .m { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail h3 { margin: 18px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .opt { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .opt.chosen { border-color: var(--strong); box-shadow: 0 0 0 1px var(--strong) inset; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+  .pro::marker { content: "+  "; color: var(--strong); font-weight: 700; }
+  .con::marker { content: "−  "; color: var(--gap); font-weight: 700; }
+  textarea { width: 100%; min-height: 84px; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); resize: vertical; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .btn { border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; background: var(--accent); color: white; }
+  .btn.ghost { background: none; color: var(--accent); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  a { color: var(--accent); }
+  .quote { border-left: 3px solid var(--accent); padding: 4px 12px; margin: 0; color: var(--ink); font-style: italic; }
+  .empty { text-align: center; color: var(--muted); padding: 48px 20px; }
+  .back { background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer; padding: 0; margin-bottom: 14px; }
+  .story { font-size: 16px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .check { margin: 8px 0 0; padding-left: 18px; }
+  code, .mono { font-family: var(--mono); font-size: 13px; background: var(--line); padding: 1px 6px; border-radius: 5px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 640px) { header { flex-wrap: wrap; padding: 12px 16px; } nav { margin-left: 0; } main { padding: 18px 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">⑂ <span>Forkpoint</span></div>
+  <div class="project" id="project"></div>
+  <nav>
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="decisions">Decisions</button>
+    <button data-tab="scenarios">Scenarios</button>
+    <button data-tab="practice">Practice</button>
+  </nav>
+</header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script>
+const app = document.getElementById("app");
+let state = null;
+let view = { tab: "overview", id: null };
+let practice = null;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
+const strengthLabel = { strong: "Can defend", weak: "Weak reason", gap: "AI decided", pending: "Waiting" };
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-Forkpoint": "1" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+async function refresh(force) {
+  const next = await api("GET", "/api/state");
+  const changed = JSON.stringify(next) !== JSON.stringify(state);
+  state = next;
+  document.getElementById("project").textContent = state.project + " · " + state.level + " mode";
+  const typing = document.activeElement && document.activeElement.tagName === "TEXTAREA";
+  if ((changed || force) && !typing) render();
+}
+
+function go(tab, id) {
+  view = { tab, id: id ?? null };
+  const hash = "#" + tab + (view.id ? "/" + view.id : "");
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+  if (tab !== "practice") practice = null;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  render();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
+
+function render() {
+  if (!state) return;
+  const views = { overview, decisions, scenarios, practice: practiceView };
+  app.innerHTML = views[view.tab]();
+  bind();
+}
+
+function overview() {
+  const s = state.stats;
+  if (!s.total) {
+    return `<h1>No decisions yet</h1><p class="sub">Build something with your AI assistant. When it reaches a real design choice, it will stop and ask you. Your decisions show up here.</p>`;
+  }
+  const weakest = state.decisions.filter((d) => d.strength === "gap" || d.strength === "weak").slice(0, 4);
+  const pending = state.decisions.filter((d) => d.status === "pending");
+  return `
+    <h1>Can you defend this project?</h1>
+    <p class="sub">Based on the reasons you recorded and the scenarios you have worked through.</p>
+    <div class="card score">
+      <div class="ring" style="--p:${s.defensibility}"><div>${s.defensibility}</div></div>
+      <div>
+        <div style="font-weight:600;font-size:17px">${s.defensibility >= 75 ? "Ready for questions" : s.defensibility >= 45 ? "Some weak spots" : "Mostly the AI's project so far"}</div>
+        <div class="note">${s.strong} you can defend · ${s.weak} with a weak reason · ${s.gap} the AI decided for you</div>
+        ${s.weak + s.gap ? `<div class="actions"><button class="btn" data-go="practice">Practice the weak ones</button></div>` : ""}
+      </div>
+    </div>
+    ${pending.length ? `<div class="card" style="margin-top:12px;border-color:var(--pending)"><span class="pill pending">Waiting for you</span> Decision #${pending[0].id}: <strong>${esc(pending[0].title)}</strong> <span class="note">· answer it in your AI chat</span></div>` : ""}
+    <div class="grid" style="margin-top:12px">
+      <div class="card stat"><div class="n">${s.decided}</div><div class="l">Decided by you</div></div>
+      <div class="card stat"><div class="n">${s.skipped}</div><div class="l">Skipped (AI decided)</div></div>
+      <div class="card stat"><div class="n">${s.scenarios.answered}</div><div class="l">Scenarios worked through</div></div>
+      <div class="card stat"><div class="n">${s.scenarios.solid}</div><div class="l">Scenarios handled well</div></div>
+    </div>
+    ${s.byCategory.length ? `<h2>By area</h2><div class="card">${s.byCategory.map((c) => `
+      <div style="margin:8px 0 14px">
+        <div class="row"><div class="grow"><strong>${esc(c.category)}</strong></div><span class="note">${c.total} decision${c.total > 1 ? "s" : ""}</span></div>
+        <div class="bar"><i style="width:${100 * c.strong / c.total}%;background:var(--strong)"></i><i style="width:${100 * c.weak / c.total}%;background:var(--weak)"></i><i style="width:${100 * c.gap / c.total}%;background:var(--gap)"></i></div>
+      </div>`).join("")}</div>` : ""}
+    ${weakest.length ? `<h2>Fix these first</h2><div class="list">${weakest.map(decisionRow).join("")}</div>` : ""}`;
+}
+
+function decisionRow(d) {
+  return `<div class="card item row" data-decision="${d.id}">
+    <div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div>
+    <div class="m">${d.status === "decided" ? "✓ " + esc(d.chosen) + (d.reason ? " — “" + esc(d.reason) + "”" : "") : d.status === "skipped" ? "Skipped — the AI chose" : "Waiting for your answer"}</div></div>
+    <span class="pill cat">${esc(d.category)}</span><span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>`;
+}
+
+function decisions() {
+  if (view.id) return decisionDetail(state.decisions.find((d) => d.id === view.id));
+  if (!state.decisions.length) return `<div class="empty">No decisions yet.</div>`;
+  return `<h1>Decision journal</h1><p class="sub">Every design choice in this project, in your own words.</p>
+    <div class="list">${[...state.decisions].reverse().map(decisionRow).join("")}</div>`;
+}
+
+function decisionDetail(d) {
+  if (!d) return `<div class="empty">Decision not found.</div>`;
+  const scen = state.scenarios.filter((s) => s.decisionId === d.id);
+  const chosenName = d.status === "skipped" ? d.aiRecommendation : d.chosen;
+  const isChosen = (o) => chosenName && (o.name.toLowerCase().includes(chosenName.toLowerCase()) || chosenName.toLowerCase().includes(o.name.toLowerCase()));
+  return `<div class="detail">
+    <button class="back" data-go="decisions">← All decisions</button>
+    <div class="row"><h1 class="grow">#${d.id} ${esc(d.title)}</h1><span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>
+    <p class="sub">${esc(d.category)} · ${fmtDate(d.decidedAt || d.createdAt)}${d.source === "editor" ? " · recorded from the editor" : ""}</p>
+    <div class="card">${esc(d.context)}</div>
+    <h3>Decision</h3>
+    ${d.status === "decided" ? `<div class="card"><div style="font-size:17px;font-weight:600">${esc(d.chosen)}</div>
+      <h3>Your reason</h3>
+      <textarea id="reason">${esc(d.reason || "")}</textarea>
+      <div class="actions"><button class="btn" data-save-reason="${d.id}">Save reason</button><span class="note">A strong reason ties the choice to this project's needs. Aim for one or two full sentences.</span></div></div>`
+      : d.status === "skipped" ? `<div class="card"><span class="pill gap">Skipped</span> The AI chose <strong>${esc(d.aiRecommendation || "for you")}</strong>. This is the first thing an examiner will ask about.</div>`
+      : `<div class="card"><span class="pill pending">Waiting</span> Answer this in your AI chat.</div>`}
+    <h3>Options that were on the table</h3>
+    <div class="options">${d.options.map((o) => `<div class="opt ${isChosen(o) ? "chosen" : ""}"><strong>${esc(o.name)}</strong>${isChosen(o) ? ' <span class="pill strong">chosen</span>' : ""}
+      <ul>${o.pros.map((p) => `<li class="pro">${esc(p)}</li>`).join("")}${o.cons.map((c) => `<li class="con">${esc(c)}</li>`).join("")}</ul></div>`).join("")}</div>
+    ${d.status !== "pending" ? `<h3>Test it</h3><div class="actions">
+      <button class="btn" data-practice="${d.id}">Practice questions</button>
+      <button class="btn ghost" data-scenario="${d.id}">Consequence scenario</button></div>` : ""}
+    ${scen.length ? `<h3>Scenarios</h3><div class="list">${scen.map(scenarioRow).join("")}</div>` : ""}
+  </div>`;
+}
+
+function scenarioRow(s) {
+  const d = state.decisions.find((x) => x.id === s.decisionId);
+  return `<div class="card item row" data-open-scenario="${s.id}"><div class="grow"><div class="t">⚡ ${esc(s.title)}</div>
+    <div class="m">${s.lesson ? "Lesson: " + esc(s.lesson) : s.answer ? "Answered · ask your AI to review it" : "Not answered yet"}</div></div>
+    ${s.verdict ? `<span class="pill ${s.verdict}">${s.verdict}</span>` : `<span class="pill ${s.answer ? "weak" : "pending"}">${s.answer ? "answered" : "open"}</span>`}</div>`;
+}
+
+function scenarios() {
+  if (view.id) return scenarioDetail(state.scenarios.find((s) => s.id === view.id));
+  const has = state.decisions.some((d) => d.status !== "pending");
+  return `<h1>Consequence scenarios</h1>
+    <p class="sub">Your past choices, meeting the real world. Answer first, then compare.</p>
+    <div class="actions" style="margin-bottom:16px"><button class="btn" data-scenario="" ${has ? "" : "disabled"}>New scenario</button>
+    ${has ? "" : `<span class="note">Make a decision first.</span>`}</div>
+    ${state.scenarios.length ? `<div class="list">${[...state.scenarios].reverse().map(scenarioRow).join("")}</div>` : `<div class="empty">No scenarios yet.</div>`}`;
+}
+
+function scenarioDetail(s) {
+  if (!s) return `<div class="empty">Scenario not found.</div>`;
+  const d = state.decisions.find((x) => x.id === s.decisionId);
+  return `<div class="detail">
+    <button class="back" data-go="scenarios">← All scenarios</button>
+    <h1>⚡ ${esc(s.title)}</h1>
+    <p class="sub">From decision <a href="#" data-decision="${d.id}">#${d.id} ${esc(d.title)}</a></p>
+    <div class="card story">${md(s.story)}</div>
+    <h3>${esc(s.question)}</h3>
+    ${s.status === "open" ? `<textarea id="answer" placeholder="What breaks first? What would you change?"></textarea>
+      <div class="actions"><button class="btn" data-answer="${s.id}">Lock in my answer</button><span class="note">Answer before looking anything up. That's where the learning happens.</span></div>`
+    : `<div class="card"><p class="quote">${esc(s.answer)}</p>
+      ${s.verdict ? `<p><span class="pill ${s.verdict}">${s.verdict}</span> ${esc(s.lesson || "")}</p>`
+      : `<p class="note">Get feedback: ask your AI assistant <span class="mono" id="review-prompt">Review my answer to Forkpoint scenario #${s.id}</span> <button class="btn ghost" data-copy="review-prompt">Copy</button></p>
+         <p class="note">Or compare it yourself with the tradeoffs recorded for this decision:</p>
+         <ul class="check">${d.options.map((o) => `<li><strong>${esc(o.name)}</strong>: ${o.cons.map(esc).join("; ")}</li>`).join("")}</ul>`}</div>`}
+  </div>`;
+}
+
+function practiceView() {
+  const resolved = state.decisions.filter((d) => d.status !== "pending");
+  if (!practice) {
+    if (!resolved.length) return `<div class="empty">Make a decision first. Practice questions are built from your decisions.</div>`;
+    const order = { gap: 0, weak: 1, strong: 2 };
+    return `<h1>Practice</h1><p class="sub">Viva-style questions built from your own decisions. Weakest first.</p>
+      <div class="list">${[...resolved].sort((a, b) => order[a.strength] - order[b.strength]).map((d) => `
+        <div class="card item row" data-practice="${d.id}"><div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div><div class="m">${esc(d.chosen || d.aiRecommendation || "")}</div></div>
+        <span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>`).join("")}</div>
+      <p class="note" style="margin-top:18px">Want a real examiner? Ask your AI assistant: <span class="mono">Quiz me on my project decisions</span></p>`;
+  }
+  const q = practice.questions[practice.i];
+  const done = practice.i >= practice.questions.length;
+  if (done) {
+    return `<button class="back" data-practice-exit>← Pick another decision</button><h1>Done: ${esc(practice.decision.title)}</h1>
+      <p class="sub">Compare your answers with the checklists. Anything you missed is what to study next.</p>
+      <div class="list">${practice.questions.map((x, i) => `<div class="card"><strong>${esc(x.question)}</strong><p class="quote">${esc(practice.answers[i] || "(no answer)")}</p>
+      <ul class="check">${x.checklist.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+  }
+  const revealed = practice.revealed;
+  return `<button class="back" data-practice-exit>← Pick another decision</button>
+    <p class="sub">#${practice.decision.id} ${esc(practice.decision.title)} · question ${practice.i + 1} of ${practice.questions.length}</p>
+    <h1>${esc(q.question)}</h1>
+    <textarea id="practice-answer" ${revealed ? "disabled" : ""} placeholder="Answer as if an examiner asked you.">${esc(practice.answers[practice.i] || "")}</textarea>
+    ${revealed ? `<div class="card" style="margin-top:12px"><strong>A good answer mentions:</strong><ul class="check">${q.checklist.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>
+      <div class="actions"><button class="btn" data-practice-next>Next question</button></div>`
+    : `<div class="actions"><button class="btn" data-practice-reveal>Check my answer</button></div>`}`;
+}
+
+function bind() {
+  app.querySelectorAll("[data-go]").forEach((el) => el.addEventListener("click", () => go(el.dataset.go)));
+  app.querySelectorAll("[data-decision]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); go("decisions", Number(el.dataset.decision)); }));
+  app.querySelectorAll("[data-open-scenario]").forEach((el) => el.addEventListener("click", () => go("scenarios", Number(el.dataset.openScenario))));
+  app.querySelectorAll("[data-save-reason]").forEach((el) => el.addEventListener("click", async () => {
+    try { await api("POST", `/api/decisions/${el.dataset.saveReason}/reason`, { reason: document.getElementById("reason").value }); toast("Reason saved"); document.activeElement.blur(); await refresh(true); }
+    catch (e) { toast(e.message); }
+  }));
+  app.querySelectorAll("[data-scenario]").forEach((el) => el.addEventListener("click", async () => {
+    try {
+      const body = el.dataset.scenario ? { decisionId: Number(el.dataset.scenario) } : {};
+      const s = await api("POST", "/api/scenarios/next", body);
+      if (s.lockedUntil) return toast("Next scenario unlocks " + new Date(s.lockedUntil).toLocaleString());
+      await refresh(); go("scenarios", s.id);
+    } catch (e) { toast(e.message); }
+  }));
+  app.querySelectorAll("[data-answer]").forEach((el) => el.addEventListener("click", async () => {
+    try { await api("POST", `/api/scenarios/${el.dataset.answer}/answer`, { answer: document.getElementById("answer").value }); document.activeElement.blur(); await refresh(true); toast("Answer locked in"); }
+    catch (e) { toast(e.message); }
+  }));
+  app.querySelectorAll("[data-copy]").forEach((el) => el.addEventListener("click", () => {
+    navigator.clipboard.writeText(document.getElementById(el.dataset.copy).textContent).then(() => toast("Copied"), () => toast("Copy failed"));
+  }));
+  app.querySelectorAll("[data-practice]").forEach((el) => el.addEventListener("click", async () => {
+    try { const r = await api("GET", `/api/decisions/${el.dataset.practice}/practice`); practice = { ...r, i: 0, answers: [], revealed: false }; go("practice"); }
+    catch (e) { toast(e.message); }
+  }));
+  const exit = app.querySelector("[data-practice-exit]");
+  if (exit) exit.addEventListener("click", () => { practice = null; render(); });
+  const reveal = app.querySelector("[data-practice-reveal]");
+  if (reveal) reveal.addEventListener("click", () => {
+    practice.answers[practice.i] = document.getElementById("practice-answer").value;
+    practice.revealed = true; document.activeElement.blur(); render();
+  });
+  const next = app.querySelector("[data-practice-next]");
+  if (next) next.addEventListener("click", () => { practice.i++; practice.revealed = false; render(); });
+}
+
+function fromHash() {
+  const m = location.hash.match(/^#(overview|decisions|scenarios|practice)(?:\/(\d+))?$/);
+  if (m) go(m[1], m[2] ? Number(m[2]) : null);
+}
+window.addEventListener("hashchange", fromHash);
+refresh(true).then(fromHash).catch((e) => { app.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; });
+setInterval(() => refresh().catch(() => {}), 3000);
+</script>
+</body>
+</html>
