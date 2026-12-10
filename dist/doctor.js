@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { existsSync } from "node:fs";
-import { forkpointHome, isUnsafeProjectDir, readConfig } from "./home.js";
+import { editorRegistrations, forkpointHome, isUnsafeProjectDir, readConfig } from "./home.js";
 import { detect, launchCommand, legacyFiles, claudeCli } from "./setup.js";
 import { legacyFolder, Store } from "./store.js";
 import { VERSION } from "./version.js";
@@ -16,11 +16,19 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
     out.push({ ok: true, title: `Forkpoint ${VERSION}, mode: ${readConfig().mode}`, detail: `Data folder: ${forkpointHome()}` });
     const tools = detect(opts.run ?? claudeCli);
     const registered = tools.filter((t) => t.registered);
+    // The VS Code / Cursor extension registers the server itself and notes it in ~/.forkpoint/editors.json.
+    const viaExtension = editorRegistrations();
+    for (const e of viaExtension) {
+        out.push({ ok: true, title: `${e.app}: registered by the Forkpoint extension`, detail: `Extension ${e.version}, last started ${e.at.slice(0, 10)}.` });
+    }
+    const coveredByExtension = (t) => (t === "cursor" && viaExtension.some((e) => e.via === "cursor")) || ((t === "copilot" || t === "vscode") && viaExtension.some((e) => e.via === "vscode"));
     for (const t of tools) {
         if (t.target === "vscode" && !t.registered)
             continue;
         if (t.registered)
             out.push({ ok: true, title: `${label(t.target)}: registered`, detail: t.where });
+        else if (coveredByExtension(t.target))
+            continue;
         else if (t.found) {
             out.push({
                 ok: "warn",
@@ -34,7 +42,7 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
     if (copilot?.registered && vscode?.registered) {
         out.push({ ok: "warn", title: "VS Code has Forkpoint registered twice", detail: "Both the Copilot config and the VS Code profile list it. Run `forkpoint remove`, then `forkpoint setup` without --vscode-profile." });
     }
-    if (!registered.length) {
+    if (!registered.length && !viaExtension.length) {
         out.push({ ok: false, title: "Forkpoint is not registered in any AI tool", detail: "Run `forkpoint setup`. VS Code and Cursor users can install the extension instead." });
     }
     if (!opts.skipServer)
@@ -59,8 +67,8 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
                 ok: "warn",
                 title: "Files from Forkpoint 0.2 are still in this project",
                 detail: [legacy, ...leftovers.map((l) => l.file)].filter(Boolean).join(", ") +
-                    ". The journal was imported into your home folder. Run `forkpoint doctor --fix` to remove Forkpoint's entries " +
-                    "from these files (your own content stays), then delete .forkpoint/ when you are happy.",
+                    ". The journal is already imported into your home folder. Run `forkpoint doctor --fix` to remove Forkpoint's " +
+                    "entries from these files (your own content stays) and move .forkpoint/ out of the project (a backup is kept).",
             });
         }
     }

@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { identifyProject, projectsDir, readJson, slug as slugify, writeJsonAtomic } from "./home.js";
+import { forkpointHome, identifyProject, projectsDir, readJson, slug as slugify, writeJsonAtomic } from "./home.js";
 export const TOPICS = [
     "library",
     "database",
@@ -234,6 +234,23 @@ export class Store {
 export function legacyFolder(root) {
     const dir = join(root, LEGACY_DIR);
     return existsSync(join(dir, "decisions.json")) || existsSync(join(dir, "config.json")) ? dir : undefined;
+}
+/**
+ * Move a project's v0.2 `.forkpoint/` folder out of the project, into ~/.forkpoint/backups, once the
+ * home journal holds everything it had. Returns the backup path, or undefined if nothing was moved.
+ */
+export function archiveLegacyFolder(store) {
+    const dir = legacyFolder(store.root);
+    if (!dir)
+        return undefined;
+    const old = readJson(join(dir, "decisions.json"))?.decisions?.length ?? 0;
+    if (store.all().length < old)
+        return undefined;
+    const dest = join(forkpointHome(), "backups", `${store.project.id}-v0.2-${new Date().toISOString().slice(0, 10)}-${Date.now() % 100000}`);
+    // Copy then delete: a rename fails when the project and the home folder are on different drives.
+    cpSync(dir, dest, { recursive: true });
+    rmSync(dir, { recursive: true, force: true });
+    return dest;
 }
 function nextId(items) {
     return items.reduce((max, x) => Math.max(max, x.id), 0) + 1;

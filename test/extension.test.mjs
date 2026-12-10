@@ -61,7 +61,7 @@ function fakeVscode(root, answers, editor = {}) {
       executeCommand: async (...args) => { calls.commands.push(args); },
       registerCommand: () => ({ dispose() {} }),
     },
-    env: { clipboard: { writeText: async () => {} }, openExternal: async () => true },
+    env: { appName: editor.appName ?? "Visual Studio Code", clipboard: { writeText: async () => {} }, openExternal: async () => true },
   };
   if (editor.lm !== false) {
     vscode.lm = { registerMcpServerDefinitionProvider: (id, provider) => { calls.mcp.push({ id, provider }); return { dispose() {} }; } };
@@ -153,6 +153,8 @@ test("extension registers the MCP server in VS Code with the editor's runtime, u
   assert.deepEqual(def.args, [resolve("extension/dist/forkpoint.js"), "serve"]);
   assert.equal(def.env.ELECTRON_RUN_AS_NODE, "1");
   assert.equal(def.cwd.fsPath, root);
+  const editors = JSON.parse(readFileSync(join(home, ".forkpoint", "editors.json"), "utf8"));
+  assert.equal(editors["Visual Studio Code"].via, "vscode", "doctor can see the extension's registration");
   const pkg = JSON.parse(readFileSync("extension/package.json", "utf8"));
   assert.deepEqual(pkg.contributes.mcpServerDefinitionProviders.map((p) => p.id), ["forkpoint.mcp"]);
   assert.equal(pkg.engines.vscode, "^1.101.0");
@@ -164,12 +166,13 @@ test("extension registers the MCP server in VS Code with the editor's runtime, u
   assert.deepEqual(await calls.mcp[0].provider.provideMcpServerDefinitions(), []);
 
   // Cursor: its own API, and a global ~/.cursor/mcp.json entry wins.
-  ({ vscode, calls } = fakeVscode(root, {}, { lm: false, cursor: true }));
+  ({ vscode, calls } = fakeVscode(root, {}, { lm: false, cursor: true, appName: "Grok Build" }));
   const ctx = context();
   await loadExtension(vscode).activate(ctx);
   assert.equal(calls.cursor[0].name, "forkpoint");
   assert.deepEqual(calls.cursor[0].server.args, [resolve("extension/dist/forkpoint.js"), "serve"]);
   assert.equal(calls.cursor[0].server.env.ELECTRON_RUN_AS_NODE, "1");
+  assert.equal(JSON.parse(readFileSync(join(home, ".forkpoint", "editors.json"), "utf8"))["Grok Build"].via, "cursor");
   ctx.subscriptions.forEach((s) => s.dispose?.());
   assert.deepEqual(calls.cursor.at(-1), { removed: "forkpoint" });
 

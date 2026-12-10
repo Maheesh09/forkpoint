@@ -176,3 +176,16 @@ export function slug(s) {
         .replace(/^-|-$/g, "")
         .slice(0, 50);
 }
+function editorsFile() {
+    return join(forkpointHome(), "editors.json");
+}
+export function recordEditorRegistration(reg) {
+    const all = readJson(editorsFile()) ?? {};
+    all[reg.app] = { ...reg, at: new Date().toISOString() };
+    writeJsonAtomic(editorsFile(), all);
+}
+/** Editors where the extension registered the server recently (it re-records on every start). */
+export function editorRegistrations(maxAgeDays = 30, now = Date.now()) {
+    const all = readJson(editorsFile()) ?? {};
+    return Object.values(all).filter((r) => now - Date.parse(r.at) <= maxAgeDays * 86_400_000);
+}
