@@ -47,6 +47,6 @@ exports.run = async function run() {
 
   assert.equal(typeof vscode.lm.registerMcpServerDefinitionProvider, "function", "this VS Code supports MCP server providers");
   const tools = await handshake(process.execPath, [ext.extensionUri.fsPath + "/dist/forkpoint.js", "serve"], { ELECTRON_RUN_AS_NODE: "1" });
-  assert.deepEqual(tools.sort(), ["forkpoint_check", "forkpoint_decide", "forkpoint_plan"]);
+  assert.deepEqual(tools.sort(), ["forkpoint_check", "forkpoint_decide", "forkpoint_explain", "forkpoint_plan"]);
   console.log("Bundled server runs on the editor's runtime and offers:", tools.join(", "));
 };

@@ -109,6 +109,7 @@ or the folder it was started in (never your home or a system folder).
 | `forkpoint remove` | Unregister from every tool. Journals are kept |
 | `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
 | `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
+| `forkpoint explain` | Open the walkthrough of the project you're in: a map of its parts and the decision behind each, plus one real request played through your files. `--root DIR`, `--port`, `--no-open`, `--text` or `--json` to print it |
 | `forkpoint export` | Write `DECISIONS.md` into the project. `--viva` writes a viva pack, `--out FILE` |
 | `forkpoint log` | Print the project's decisions |
 | `forkpoint scenario` | Show the next consequence scenario |
@@ -138,16 +139,43 @@ A local page (`localhost` only) that costs no AI tokens:
 - **Export:** `DECISIONS.md`, a viva pack in Markdown, or a PDF through your browser's print dialog.
 - Live updates, a project switcher and a mode switch.
 
+## Explain a project you already built
+
+Built it months ago and now an interviewer asks "walk me through it"? Run this in the project:
+
+```bash
+forkpoint explain
+```
+
+<p align="center"><img src="assets/explain.png" width="860" alt="The walkthrough: a sheet with the project's parts in four columns, the request's path drawn in orange with numbered steps, and the current step's code below"></p>
+
+One screen answers the two questions interviewers ask most:
+
+- **What did you build, and why?** The project drawn as a sheet with four columns: client, server, data and
+  outside services. Each part is a fork: what you chose and what you chose it over ("PostgreSQL, over MySQL,
+  MongoDB"). Click a part for the usual reason, the commit that brought it in, and the files. Reasons are marked
+  *inferred* until you confirm them or write your own; decisions you made with Forkpoint use your recorded reason.
+- **How does it work?** Press play and an orange dot carries one real request from the page that sends it,
+  through the route, middleware, your functions, the database and outside services, and back. Each step shows
+  one sentence to say out loud and the exact file and line. Step with the arrow keys.
+
+**Save as image** exports the sheet with the numbered path, as a one-page cheat sheet.
+
+It reads `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, Prisma schemas, Docker Compose,
+hosting files and your source code (JavaScript, TypeScript and Python routes are traced). Nothing is run and
+nothing leaves your machine. In chat, ask your AI to "explain this project" and it uses `forkpoint_explain`.
+
 ## MCP tools
 
 Rules reach the AI as MCP server instructions (about 150 words), and each tool description carries
-the essentials, so nothing is written into your project. Three small tools, short replies:
+the essentials, so nothing is written into your project. Four small tools, short replies:
 
 | Tool | Purpose |
 |---|---|
 | `forkpoint_plan` | At the start of a task: the batch of decisions (max 4, max 3 options, one line each). The server drops ones already decided and ones on topics you know, and returns the block to show |
 | `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, or link files to a decision |
 | `forkpoint_check` | `quiz`, `scenario`, `defend`, `recap`, `mode` |
+| `forkpoint_explain` | For a project you already built: its parts, the decision inferred behind each, one request traced file by file, and a link to the visual walkthrough |
 
 ## Development
 
@@ -160,7 +188,7 @@ cd extension && npm run test:vscode   # runs the extension in a real VS Code (us
 ```
 
 `dist/` is committed on purpose, so installs from GitHub need no build step. CI checks it is up to date.
-The dashboard UI lives in `ui/dashboard.html` and is embedded by `scripts/embed-ui.mjs`. Requires Node.js 20+.
+The dashboard and walkthrough UIs live in `ui/dashboard.html` and `ui/explain.html` and are embedded by `scripts/embed-ui.mjs`. Requires Node.js 20+.
 
 ## Roadmap
 

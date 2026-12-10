@@ -59,6 +59,24 @@ export class Store {
         });
         writeJsonAtomic(join(this.dir, "decisions.json"), { version: 2, ...data });
     }
+    /** Write project.json so the dashboard can find this project by id, even before any decision. */
+    remember() {
+        writeJsonAtomic(join(this.dir, "project.json"), { name: this.project.name, root: this.project.root, remote: this.project.remote });
+    }
+    /** Reasons the user confirmed or rewrote on the `forkpoint explain` map, by node id. */
+    explainNotes() {
+        return readJson(join(this.dir, "explain.json")) ?? {};
+    }
+    setExplainNote(node, reason) {
+        const notes = this.explainNotes();
+        if (reason)
+            notes[node] = { reason, at: new Date().toISOString() };
+        else
+            delete notes[node];
+        this.remember();
+        writeJsonAtomic(join(this.dir, "explain.json"), notes);
+        return notes;
+    }
     all() {
         return this.load().decisions;
     }

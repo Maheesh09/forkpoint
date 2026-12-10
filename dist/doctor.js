@@ -86,9 +86,9 @@ async function serverStarts(launch) {
         const tools = (await Promise.race([client.listTools(), timer])).tools.map((t) => t.name);
         const instructions = client.getInstructions();
         return {
-            ok: tools.length === 3 && !!instructions,
+            ok: tools.length === 4 && !!instructions,
             title: `The server starts and offers ${tools.length} tools`,
-            detail: tools.length === 3 ? undefined : `Expected forkpoint_plan, forkpoint_decide and forkpoint_check, got: ${tools.join(", ")}`,
+            detail: tools.length === 4 ? undefined : `Expected forkpoint_plan, forkpoint_decide, forkpoint_check and forkpoint_explain, got: ${tools.join(", ")}`,
         };
     }
     catch (err) {

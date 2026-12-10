@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { DASHBOARD_HTML } from "./dashboard-ui.js";
+import { DASHBOARD_HTML, EXPLAIN_HTML } from "./dashboard-ui.js";
+import { explain } from "./explain.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, listProjects, MODES, readConfig, writeConfig } from "./home.js";
 import { practiceQuestions, reviewState, stats, strength } from "./insights.js";
@@ -64,7 +65,7 @@ export function codeLinks(store, files) {
     });
 }
 /** Handle one API request. Exported for tests; returns the JSON body (or a string for exports). */
-export async function handleApi(method, path, query, body, fallbackProject) {
+export async function handleApi(method, path, query, body, fallbackProject, explainRoot) {
     if (method === "GET" && path === "/api/projects") {
         return { projects: listProjects(), default: fallbackProject ?? listProjects()[0]?.id };
     }
@@ -76,6 +77,21 @@ export async function handleApi(method, path, query, body, fallbackProject) {
         if (!MODES.includes(body?.mode))
             throw new HttpError(400, `mode must be one of ${MODES.join(", ")}`);
         return writeConfig({ mode: body.mode });
+    }
+    if (path === "/api/explain" || path === "/api/explain/note") {
+        // The folder comes from the command line or a known journal, never from the page, so a page can't read other folders.
+        const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject) : new Store(explainRoot);
+        if (method === "GET" && path === "/api/explain")
+            return explain(store.root, store);
+        if (method === "POST") {
+            const node = typeof body?.node === "string" && /^[a-z]{1,20}$/.test(body.node) ? body.node : "";
+            if (!node)
+                throw new HttpError(400, "node is required");
+            const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+            if (reason.length > 600)
+                throw new HttpError(400, "reason is too long");
+            return store.setExplainNote(node, reason || undefined);
+        }
     }
     const store = storeOf(query, fallbackProject);
     if (method === "GET" && path === "/api/state")
@@ -217,6 +233,8 @@ export function createDashboardServer(opts = {}) {
             if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
                 return send(res, 200, "text/html; charset=utf-8", DASHBOARD_HTML);
             }
+            if (method === "GET" && url.pathname === "/explain")
+                return send(res, 200, "text/html; charset=utf-8", EXPLAIN_HTML);
             if (method === "GET" && url.pathname === "/api/events")
                 return events(req, res, url.searchParams.get("project") || opts.project || null);
             if (!url.pathname.startsWith("/api/"))
@@ -226,7 +244,7 @@ export function createDashboardServer(opts = {}) {
             if (method !== "GET" && req.headers["x-forkpoint"] !== "1")
                 throw new HttpError(403, "Missing X-Forkpoint header");
             const body = method === "POST" ? await readBody(req) : undefined;
-            const result = await handleApi(method, url.pathname, url.searchParams, body, opts.project);
+            const result = await handleApi(method, url.pathname, url.searchParams, body, opts.project, opts.explainRoot);
             send(res, 200, "application/json; charset=utf-8", JSON.stringify(result));
         }
         catch (err) {

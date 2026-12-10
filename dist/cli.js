@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { startDashboard } from "./dashboard.js";
 import { doctor } from "./doctor.js";
+import { explain, explainText } from "./explain.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, isUnsafeProjectDir, listProjects, MODES, readConfig, writeConfig } from "./home.js";
 import { runHook } from "./hook.js";
@@ -28,6 +29,9 @@ Every day:
       quick: major decisions only. learn: every decision, with checks. adaptive (default): asks about what you don't know yet.
   forkpoint dashboard [--port 4777] [--no-open]
       Local dashboard: score, journal, skill profile, recaps, scenarios and practice.
+  forkpoint explain [--root DIR] [--port 4777] [--no-open] [--text | --json]
+      Forgot how you built it? Draws the project as a map of decisions and plays one real
+      request through your files, so you can explain it in two minutes.
   forkpoint export [--viva] [--out FILE] [--root DIR]
       Write DECISIONS.md (or a viva pack) into the project.
   forkpoint log [--root DIR]        Print the project's decisions.
@@ -133,6 +137,22 @@ async function main() {
             console.log(`Forkpoint dashboard: ${url}\nPress Ctrl+C to stop.`);
             if (!args.includes("--no-open"))
                 openInBrowser(url);
+            return;
+        }
+        case "explain": {
+            const store = storeFrom(args);
+            if (args.includes("--json") || args.includes("--text")) {
+                const model = explain(store.root, store);
+                return console.log(args.includes("--json") ? JSON.stringify(model, null, 2) : explainText(model));
+            }
+            const port = Number(flag(args, "--port") ?? 4777);
+            if (!Number.isInteger(port) || port < 1 || port > 65535)
+                fail(`invalid port "${flag(args, "--port")}".`);
+            const { url } = await startDashboard({ port, project: store.exists() ? store.project.id : undefined, explainRoot: store.root });
+            const page = `${url}/explain`;
+            console.log(`How ${store.project.name} works: ${page}\nPress Ctrl+C to stop.`);
+            if (!args.includes("--no-open"))
+                openInBrowser(page);
             return;
         }
         case "export": {

@@ -1,0 +1,23 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Order {
+  id        String   @id @default(cuid())
+  userId    String
+  total     Int
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+}
+
+model Product {
+  id    String @id @default(cuid())
+  name  String
+  price Int
+  stock Int
+}
