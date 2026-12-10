@@ -83,31 +83,58 @@
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
   @media (max-width: 640px) { header { flex-wrap: wrap; padding: 12px 16px; } nav { margin-left: 0; } main { padding: 18px 16px; } }
+  .pill.auto { background: var(--accent-soft); color: var(--accent); }
+  .pill.growing { background: var(--weak-soft); color: var(--weak); }
+  select, input[type=search] { font: inherit; font-size: 14px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .toolbar input[type=search] { flex: 1; min-width: 180px; }
+  .timeline { border-left: 2px solid var(--line); margin-left: 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .timeline .card { position: relative; }
+  .timeline .card::before { content: ""; position: absolute; left: -25px; top: 20px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 6px; }
+  .meter i { display: block; height: 100%; }
+  .files li { margin: 4px 0; }
+  .files .c { color: var(--muted); font-size: 13px; }
+  #print { display: none; }
+  @media print { header, main, .toast { display: none !important; } #print { display: block; font: 12pt/1.5 Georgia, serif; color: #000; } #print h1 { font-size: 20pt; } #print h2 { font-size: 14pt; margin-top: 18pt; } }
 </style>
 </head>
 <body>
 <header>
   <div class="logo">⑂ <span>Forkpoint</span></div>
-  <div class="project" id="project"></div>
+  <select id="project-switch" aria-label="Project"></select>
+  <select id="mode-switch" aria-label="Mode" title="How often Forkpoint asks you">
+    <option value="adaptive">adaptive mode</option><option value="learn">learn mode</option><option value="quick">quick mode</option>
+  </select>
   <nav>
     <button data-tab="overview" class="active">Overview</button>
     <button data-tab="decisions">Decisions</button>
+    <button data-tab="review">Review</button>
     <button data-tab="scenarios">Scenarios</button>
-    <button data-tab="practice">Practice</button>
+    <button data-tab="profile">Profile</button>
+    <button data-tab="recaps">Recaps</button>
   </nav>
 </header>
 <main id="app"></main>
+<div id="print"></div>
 <div class="toast" id="toast"></div>
 <script>
 const app = document.getElementById("app");
 let state = null;
+let profile = null;
+let projects = [];
+let projectId = new URLSearchParams(location.search).get("project") || "";
 let view = { tab: "overview", id: null };
 let practice = null;
+let filters = { q: "", status: "all", topic: "all" };
+let source = null;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
-const strengthLabel = { strong: "Can defend", weak: "Weak reason", gap: "AI decided", pending: "Waiting" };
+const strengthLabel = { strong: "Can defend", weak: "Weak reason", gap: "AI decided", auto: "Auto (you know this)", pending: "Waiting" };
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+const tradeoff = (o) => o.tradeoff || [...(o.pros || []).slice(0, 1), ...(o.cons || []).slice(0, 1)].join(", ");
+const q = (p) => p + (p.includes("?") ? "&" : "?") + "project=" + encodeURIComponent(projectId);
 
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -126,78 +153,131 @@ async function api(method, path, body) {
   return data;
 }
 
+async function loadProjects() {
+  const r = await api("GET", "/api/projects");
+  projects = r.projects;
+  if (!projectId || !projects.some((p) => p.id === projectId)) projectId = r.default || (projects[0] && projects[0].id) || "";
+  const sel = document.getElementById("project-switch");
+  sel.innerHTML = projects.length ? projects.map((p) => `<option value="${esc(p.id)}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("") : `<option>No projects yet</option>`;
+  sel.disabled = projects.length < 2;
+}
+
 async function refresh(force) {
-  const next = await api("GET", "/api/state");
-  const changed = JSON.stringify(next) !== JSON.stringify(state);
-  state = next;
-  document.getElementById("project").textContent = state.project + " · " + state.level + " mode";
-  const typing = document.activeElement && document.activeElement.tagName === "TEXTAREA";
+  const [nextProfile, next] = await Promise.all([api("GET", "/api/profile"), projectId ? api("GET", q("/api/state")) : Promise.resolve(null)]);
+  const changed = JSON.stringify([next, nextProfile]) !== JSON.stringify([state, profile]);
+  state = next; profile = nextProfile;
+  document.getElementById("mode-switch").value = profile.mode;
+  const typing = document.activeElement && ["TEXTAREA", "INPUT"].includes(document.activeElement.tagName) && document.activeElement.type !== "search";
   if ((changed || force) && !typing) render();
+}
+
+function listen() {
+  if (source) source.close();
+  source = new EventSource(q("/api/events"));
+  source.addEventListener("change", () => refresh().catch(() => {}));
 }
 
 function go(tab, id) {
   view = { tab, id: id ?? null };
   const hash = "#" + tab + (view.id ? "/" + view.id : "");
-  if (location.hash !== hash) history.replaceState(null, "", hash);
-  if (tab !== "practice") practice = null;
+  if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
+  if (tab !== "review") practice = null;
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   render();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
+document.getElementById("project-switch").addEventListener("change", async (e) => {
+  projectId = e.target.value;
+  history.replaceState(null, "", "?project=" + encodeURIComponent(projectId) + location.hash);
+  listen(); await refresh(true);
+});
+document.getElementById("mode-switch").addEventListener("change", async (e) => {
+  try { await api("POST", "/api/mode", { mode: e.target.value }); toast("Mode: " + e.target.value); await refresh(true); } catch (err) { toast(err.message); }
+});
 
 function render() {
-  if (!state) return;
-  const views = { overview, decisions, scenarios, practice: practiceView };
+  if (view.tab === "profile") { app.innerHTML = profileView(); return bind(); }
+  if (!state) {
+    app.innerHTML = `<div class="empty"><h1>Welcome to Forkpoint</h1><p>No decisions yet. Ask your AI assistant to build something: at each real design choice it will show you short options and let you pick with one letter.</p><p class="note">Not connected yet? Run <span class="mono">forkpoint setup</span>, or install the VS Code / Cursor extension.</p></div>`;
+    return;
+  }
+  const views = { overview, decisions, review: reviewView, scenarios, recaps: recapsView };
   app.innerHTML = views[view.tab]();
   bind();
 }
 
 function overview() {
   const s = state.stats;
+  const p = state.project;
   if (!s.total) {
-    return `<h1>No decisions yet</h1><p class="sub">Build something with your AI assistant. When it reaches a real design choice, it will stop and ask you. Your decisions show up here.</p>`;
+    return `<h1>${esc(p.name)}</h1><p class="sub">No decisions yet. Build something with your AI assistant. When it reaches a real design choice it asks you, and your decisions show up here.</p>`;
   }
   const weakest = state.decisions.filter((d) => d.strength === "gap" || d.strength === "weak").slice(0, 4);
   const pending = state.decisions.filter((d) => d.status === "pending");
+  const early = s.readiness === "early";
   return `
-    <h1>Can you defend this project?</h1>
-    <p class="sub">Based on the reasons you recorded and the scenarios you have worked through.</p>
+    <h1>Can you defend ${esc(p.name)}?</h1>
+    <p class="sub">From how well you explained each choice, and how you did in checks, scenarios and reviews.</p>
     <div class="card score">
       <div class="ring" style="--p:${s.defensibility}"><div>${s.defensibility}</div></div>
       <div>
-        <div style="font-weight:600;font-size:17px">${s.defensibility >= 75 ? "Ready for questions" : s.defensibility >= 45 ? "Some weak spots" : "Mostly the AI's project so far"}</div>
-        <div class="note">${s.strong} you can defend · ${s.weak} with a weak reason · ${s.gap} the AI decided for you</div>
-        ${s.weak + s.gap ? `<div class="actions"><button class="btn" data-go="practice">Practice the weak ones</button></div>` : ""}
+        <div style="font-weight:600;font-size:17px">${esc(s.readinessLabel)}</div>
+        <div class="note">${s.strong} explained with a real tradeoff · ${s.weak} with a vague or missing reason · ${s.gap} skipped${s.auto ? ` · ${s.auto} auto-decided` : ""}</div>
+        <div class="note">${early ? `The score settles after 5 of your own decisions.` : s.readiness === "practice" ? `Do ${Math.max(0, 3 - s.practice.count)} more check, scenario or review to confirm it.` : `${s.practice.count} practice answer${s.practice.count === 1 ? "" : "s"}${s.practice.score !== undefined ? ` · ${s.practice.score}% right` : ""}`}</div>
+        <div class="actions">
+          ${s.due ? `<button class="btn" data-go="review">Review ${s.due} due</button>` : s.weak + s.gap ? `<button class="btn" data-go="review">Practise the weak ones</button>` : ""}
+          <button class="btn ghost" data-export="decisions">Export DECISIONS.md</button>
+          <button class="btn ghost" data-export="viva">Viva pack (.md)</button>
+          <button class="btn ghost" data-print>Viva pack (PDF)</button>
+        </div>
       </div>
     </div>
-    ${pending.length ? `<div class="card" style="margin-top:12px;border-color:var(--pending)"><span class="pill pending">Waiting for you</span> Decision #${pending[0].id}: <strong>${esc(pending[0].title)}</strong> <span class="note">· answer it in your AI chat</span></div>` : ""}
+    ${pending.length ? `<div class="card" style="margin-top:12px;border-color:var(--pending)"><span class="pill pending">Waiting for you</span> ${pending.map((d) => `#${d.id} <strong>${esc(d.title)}</strong>`).join(", ")} <span class="note">· answer in your AI chat with a letter</span></div>` : ""}
     <div class="grid" style="margin-top:12px">
       <div class="card stat"><div class="n">${s.decided}</div><div class="l">Decided by you</div></div>
       <div class="card stat"><div class="n">${s.skipped}</div><div class="l">Skipped (AI decided)</div></div>
+      <div class="card stat"><div class="n">${state.checks.length}</div><div class="l">Quick checks</div></div>
       <div class="card stat"><div class="n">${s.scenarios.answered}</div><div class="l">Scenarios worked through</div></div>
-      <div class="card stat"><div class="n">${s.scenarios.solid}</div><div class="l">Scenarios handled well</div></div>
     </div>
-    ${s.byCategory.length ? `<h2>By area</h2><div class="card">${s.byCategory.map((c) => `
+    ${s.byCategory.length ? `<h2>By topic</h2><div class="card">${s.byCategory.map((c) => `
       <div style="margin:8px 0 14px">
         <div class="row"><div class="grow"><strong>${esc(c.category)}</strong></div><span class="note">${c.total} decision${c.total > 1 ? "s" : ""}</span></div>
-        <div class="bar"><i style="width:${100 * c.strong / c.total}%;background:var(--strong)"></i><i style="width:${100 * c.weak / c.total}%;background:var(--weak)"></i><i style="width:${100 * c.gap / c.total}%;background:var(--gap)"></i></div>
+        <div class="bar"><i style="width:${100 * c.strong / c.total}%;background:var(--strong)"></i><i style="width:${100 * c.auto / c.total}%;background:var(--accent)"></i><i style="width:${100 * c.weak / c.total}%;background:var(--weak)"></i><i style="width:${100 * c.gap / c.total}%;background:var(--gap)"></i></div>
       </div>`).join("")}</div>` : ""}
     ${weakest.length ? `<h2>Fix these first</h2><div class="list">${weakest.map(decisionRow).join("")}</div>` : ""}`;
 }
 
 function decisionRow(d) {
+  const line = d.status === "pending" ? "Waiting for your answer"
+    : d.status === "skipped" ? "Skipped: the AI chose " + esc(d.aiRecommendation || "")
+    : d.by === "auto" ? "Auto: " + esc(d.chosen)
+    : "✓ " + esc(d.chosen) + (d.reason ? " — “" + esc(d.reason) + "”" : "");
   return `<div class="card item row" data-decision="${d.id}">
-    <div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div>
-    <div class="m">${d.status === "decided" ? "✓ " + esc(d.chosen) + (d.reason ? " — “" + esc(d.reason) + "”" : "") : d.status === "skipped" ? "Skipped — the AI chose" : "Waiting for your answer"}</div></div>
+    <div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div><div class="m">${line}</div></div>
     <span class="pill cat">${esc(d.category)}</span><span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>`;
+}
+
+function filtered() {
+  const text = filters.q.toLowerCase();
+  return state.decisions.filter((d) =>
+    (filters.status === "all" || d.strength === filters.status) &&
+    (filters.topic === "all" || d.category === filters.topic) &&
+    (!text || [d.title, d.chosen, d.reason, d.category, ...d.options.map((o) => o.name)].join(" ").toLowerCase().includes(text)));
 }
 
 function decisions() {
   if (view.id) return decisionDetail(state.decisions.find((d) => d.id === view.id));
-  if (!state.decisions.length) return `<div class="empty">No decisions yet.</div>`;
+  if (!state.decisions.length) return `<div class="empty">No decisions yet. They appear here as you answer them in your AI chat.</div>`;
+  const topics = [...new Set(state.decisions.map((d) => d.category))].sort();
+  const list = filtered();
   return `<h1>Decision journal</h1><p class="sub">Every design choice in this project, in your own words.</p>
-    <div class="list">${[...state.decisions].reverse().map(decisionRow).join("")}</div>`;
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="Search decisions" value="${esc(filters.q)}">
+      <select id="f-status"><option value="all">All</option>${Object.keys(strengthLabel).map((k) => `<option value="${k}" ${filters.status === k ? "selected" : ""}>${strengthLabel[k]}</option>`).join("")}</select>
+      <select id="f-topic"><option value="all">All topics</option>${topics.map((t) => `<option ${filters.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+    </div>
+    <div class="list" id="decision-list">${list.length ? [...list].reverse().map(decisionRow).join("") : `<div class="empty">Nothing matches.</div>`}</div>`;
 }
 
 function decisionDetail(d) {
@@ -208,18 +288,21 @@ function decisionDetail(d) {
   return `<div class="detail">
     <button class="back" data-go="decisions">← All decisions</button>
     <div class="row"><h1 class="grow">#${d.id} ${esc(d.title)}</h1><span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>
-    <p class="sub">${esc(d.category)} · ${fmtDate(d.decidedAt || d.createdAt)}${d.source === "editor" ? " · recorded from the editor" : ""}</p>
-    <div class="card">${esc(d.context)}</div>
+    <p class="sub">${esc(d.category)} · ${fmtDate(d.decidedAt || d.createdAt)}${d.source === "editor" ? " · recorded from the editor" : ""}${d.context ? " · " + esc(d.context) : ""}</p>
     <h3>Decision</h3>
     ${d.status === "decided" ? `<div class="card"><div style="font-size:17px;font-weight:600">${esc(d.chosen)}</div>
+      ${d.by === "auto" ? `<p class="note">Decided by the AI because you know ${esc(d.category)} well. Write your own reason below to make it yours.</p>` : ""}
       <h3>Your reason</h3>
       <textarea id="reason">${esc(d.reason || "")}</textarea>
-      <div class="actions"><button class="btn" data-save-reason="${d.id}">Save reason</button><span class="note">A strong reason ties the choice to this project's needs. Aim for one or two full sentences.</span></div></div>`
+      <div class="actions"><button class="btn" data-save-reason="${d.id}">Save reason</button><span class="note">A strong reason names a tradeoff or a constraint of this project.</span></div></div>`
       : d.status === "skipped" ? `<div class="card"><span class="pill gap">Skipped</span> The AI chose <strong>${esc(d.aiRecommendation || "for you")}</strong>. This is the first thing an examiner will ask about.</div>`
-      : `<div class="card"><span class="pill pending">Waiting</span> Answer this in your AI chat.</div>`}
+      : `<div class="card"><span class="pill pending">Waiting</span> Answer this in your AI chat with a letter.</div>`}
     <h3>Options that were on the table</h3>
     <div class="options">${d.options.map((o) => `<div class="opt ${isChosen(o) ? "chosen" : ""}"><strong>${esc(o.name)}</strong>${isChosen(o) ? ' <span class="pill strong">chosen</span>' : ""}
-      <ul>${o.pros.map((p) => `<li class="pro">${esc(p)}</li>`).join("")}${o.cons.map((c) => `<li class="con">${esc(c)}</li>`).join("")}</ul></div>`).join("")}</div>
+      <div class="note" style="margin-top:4px">${esc(tradeoff(o))}</div></div>`).join("")}</div>
+    <h3>In the code</h3>
+    <div id="code-links" class="card note">${d.files && d.files.length ? "Loading…" : "No files linked yet. Your AI links them as it builds (forkpoint_decide link)."}</div>
+    ${d.review && d.review.dueAt ? `<p class="note">Next review: ${fmtDate(d.review.dueAt)}</p>` : ""}
     ${d.status !== "pending" ? `<h3>Test it</h3><div class="actions">
       <button class="btn" data-practice="${d.id}">Practice questions</button>
       <button class="btn ghost" data-scenario="${d.id}">Consequence scenario</button></div>` : ""}
@@ -227,8 +310,18 @@ function decisionDetail(d) {
   </div>`;
 }
 
+async function loadCode(d) {
+  const el = document.getElementById("code-links");
+  if (!el || !d.files || !d.files.length) return;
+  try {
+    const r = await api("GET", q(`/api/decisions/${d.id}/code`));
+    el.classList.remove("note");
+    el.innerHTML = `<ul class="files">${r.files.map((f) => `<li><span class="mono">${esc(f.path)}</span>${f.exists ? "" : ' <span class="pill gap">missing</span>'}
+      ${f.commits.map((c) => `<div class="c">${esc(c.hash)} · ${esc(c.date)} · ${esc(c.subject)}</div>`).join("")}</li>`).join("")}</ul>`;
+  } catch (e) { el.textContent = e.message; }
+}
+
 function scenarioRow(s) {
-  const d = state.decisions.find((x) => x.id === s.decisionId);
   return `<div class="card item row" data-open-scenario="${s.id}"><div class="grow"><div class="t">⚡ ${esc(s.title)}</div>
     <div class="m">${s.lesson ? "Lesson: " + esc(s.lesson) : s.answer ? "Answered · ask your AI to review it" : "Not answered yet"}</div></div>
     ${s.verdict ? `<span class="pill ${s.verdict}">${s.verdict}</span>` : `<span class="pill ${s.answer ? "weak" : "pending"}">${s.answer ? "answered" : "open"}</span>`}</div>`;
@@ -241,7 +334,7 @@ function scenarios() {
     <p class="sub">Your past choices, meeting the real world. Answer first, then compare.</p>
     <div class="actions" style="margin-bottom:16px"><button class="btn" data-scenario="" ${has ? "" : "disabled"}>New scenario</button>
     ${has ? "" : `<span class="note">Make a decision first.</span>`}</div>
-    ${state.scenarios.length ? `<div class="list">${[...state.scenarios].reverse().map(scenarioRow).join("")}</div>` : `<div class="empty">No scenarios yet.</div>`}`;
+    ${state.scenarios.length ? `<div class="list">${[...state.scenarios].reverse().map(scenarioRow).join("")}</div>` : `<div class="empty">No scenarios yet. They cost no AI tokens here.</div>`}`;
 }
 
 function scenarioDetail(s) {
@@ -259,66 +352,137 @@ function scenarioDetail(s) {
       ${s.verdict ? `<p><span class="pill ${s.verdict}">${s.verdict}</span> ${esc(s.lesson || "")}</p>`
       : `<p class="note">Get feedback: ask your AI assistant <span class="mono" id="review-prompt">Review my answer to Forkpoint scenario #${s.id}</span> <button class="btn ghost" data-copy="review-prompt">Copy</button></p>
          <p class="note">Or compare it yourself with the tradeoffs recorded for this decision:</p>
-         <ul class="check">${d.options.map((o) => `<li><strong>${esc(o.name)}</strong>: ${o.cons.map(esc).join("; ")}</li>`).join("")}</ul>`}</div>`}
+         <ul class="check">${d.options.map((o) => `<li><strong>${esc(o.name)}</strong>: ${esc(tradeoff(o))}</li>`).join("")}</ul>`}</div>`}
   </div>`;
 }
 
-function practiceView() {
+function reviewView() {
   const resolved = state.decisions.filter((d) => d.status !== "pending");
   if (!practice) {
-    if (!resolved.length) return `<div class="empty">Make a decision first. Practice questions are built from your decisions.</div>`;
-    const order = { gap: 0, weak: 1, strong: 2 };
-    return `<h1>Practice</h1><p class="sub">Viva-style questions built from your own decisions. Weakest first.</p>
-      <div class="list">${[...resolved].sort((a, b) => order[a.strength] - order[b.strength]).map((d) => `
-        <div class="card item row" data-practice="${d.id}"><div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div><div class="m">${esc(d.chosen || d.aiRecommendation || "")}</div></div>
-        <span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>`).join("")}</div>
+    if (!resolved.length) return `<div class="empty">Make a decision first. Review questions are built from your decisions.</div>`;
+    const now = Date.now();
+    const due = resolved.filter((d) => d.review && d.review.dueAt && Date.parse(d.review.dueAt) <= now);
+    const later = resolved.filter((d) => d.review && d.review.dueAt && Date.parse(d.review.dueAt) > now);
+    const order = { gap: 0, weak: 1, auto: 2, strong: 3 };
+    return `<h1>Review</h1><p class="sub">Weak decisions come back after 1, 3 and 7 days. Answer from memory, then check yourself.</p>
+      ${due.length ? `<h2>Due now</h2><div class="list">${due.map(practiceRow).join("")}</div>` : `<div class="card">Nothing due. ${later.length ? `Next: #${later[0].id} on ${fmtDate(later[0].review.dueAt)}.` : "Weak decisions will show up here."}</div>`}
+      <h2>Practise any decision</h2>
+      <div class="list">${[...resolved].sort((a, b) => order[a.strength] - order[b.strength]).map(practiceRow).join("")}</div>
       <p class="note" style="margin-top:18px">Want a real examiner? Ask your AI assistant: <span class="mono">Quiz me on my project decisions</span></p>`;
   }
-  const q = practice.questions[practice.i];
+  const qn = practice.questions[practice.i];
   const done = practice.i >= practice.questions.length;
   if (done) {
     return `<button class="back" data-practice-exit>← Pick another decision</button><h1>Done: ${esc(practice.decision.title)}</h1>
-      <p class="sub">Compare your answers with the checklists. Anything you missed is what to study next.</p>
+      <p class="sub">Compare your answers with the checklists, then be honest: how did you do?</p>
+      <div class="actions" style="margin-bottom:14px">${practice.graded ? `<span class="pill strong">Saved</span>` : `
+        <button class="btn" data-grade="correct">I knew it</button><button class="btn ghost" data-grade="partial">Partly</button><button class="btn ghost" data-grade="wrong">I didn't know</button>`}</div>
       <div class="list">${practice.questions.map((x, i) => `<div class="card"><strong>${esc(x.question)}</strong><p class="quote">${esc(practice.answers[i] || "(no answer)")}</p>
       <ul class="check">${x.checklist.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`).join("")}</div>`;
   }
-  const revealed = practice.revealed;
   return `<button class="back" data-practice-exit>← Pick another decision</button>
     <p class="sub">#${practice.decision.id} ${esc(practice.decision.title)} · question ${practice.i + 1} of ${practice.questions.length}</p>
-    <h1>${esc(q.question)}</h1>
-    <textarea id="practice-answer" ${revealed ? "disabled" : ""} placeholder="Answer as if an examiner asked you.">${esc(practice.answers[practice.i] || "")}</textarea>
-    ${revealed ? `<div class="card" style="margin-top:12px"><strong>A good answer mentions:</strong><ul class="check">${q.checklist.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>
+    <h1>${esc(qn.question)}</h1>
+    <textarea id="practice-answer" ${practice.revealed ? "disabled" : ""} placeholder="Answer as if an examiner asked you.">${esc(practice.answers[practice.i] || "")}</textarea>
+    ${practice.revealed ? `<div class="card" style="margin-top:12px"><strong>A good answer mentions:</strong><ul class="check">${qn.checklist.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>
       <div class="actions"><button class="btn" data-practice-next>Next question</button></div>`
     : `<div class="actions"><button class="btn" data-practice-reveal>Check my answer</button></div>`}`;
+}
+
+function practiceRow(d) {
+  return `<div class="card item row" data-practice="${d.id}"><div class="grow"><div class="t">#${d.id} ${esc(d.title)}</div><div class="m">${esc(d.chosen || d.aiRecommendation || "")}</div></div>
+    <span class="pill ${d.strength}">${strengthLabel[d.strength]}</span></div>`;
+}
+
+function profileView() {
+  const topics = profile.topics;
+  const max = Math.max(profile.strongAt * 1.5, ...topics.map((t) => t.score));
+  return `<h1>Skill profile</h1>
+    <p class="sub">Across all your projects. In adaptive mode Forkpoint stops asking about a topic once it reaches ${profile.strongAt} points.</p>
+    ${topics.length ? `<div class="card">${topics.map((t) => `<div style="margin:8px 0 14px">
+      <div class="row"><div class="grow"><strong>${esc(t.topic)}</strong></div><span class="pill ${t.level === "strong" ? "strong" : t.level === "growing" ? "growing" : "gap"}">${t.level}</span><span class="note">${t.score} pts</span></div>
+      <div class="meter"><i style="width:${Math.max(0, 100 * t.score / max)}%;background:${t.level === "strong" ? "var(--strong)" : t.level === "growing" ? "var(--weak)" : "var(--gap)"}"></i></div></div>`).join("")}</div>
+      <div class="grid" style="margin-top:12px">
+        <div class="card"><strong>Strengths</strong><div class="note">${topics.filter((t) => t.level === "strong").map((t) => esc(t.topic)).join(", ") || "None yet"}</div></div>
+        <div class="card"><strong>Keep practising</strong><div class="note">${topics.filter((t) => t.level !== "strong").map((t) => esc(t.topic)).join(", ") || "Nothing"}</div></div>
+      </div>
+      <h2>Recent activity</h2>
+      <div class="card">${profile.history.slice(0, 25).map((h) => `<div class="row" style="margin:4px 0"><span class="note" style="width:64px">${fmtDate(h.at)}</span><div class="grow">${esc(h.topic)}: ${esc(h.event)}</div><strong style="color:${h.delta > 0 ? "var(--strong)" : "var(--gap)"}">${h.delta > 0 ? "+" : ""}${h.delta}</strong></div>`).join("")}</div>`
+    : `<div class="empty">Your profile grows as you make decisions, answer checks and work through scenarios.</div>`}`;
+}
+
+function recapsView() {
+  const recaps = [...state.recaps].reverse();
+  if (!recaps.length) return `<h1>Session recaps</h1><div class="empty">At the end of a session your AI saves a short recap here: what was built, the decisions, and one thing to review.</div>`;
+  return `<h1>Session recaps</h1><p class="sub">Your viva prep, one session at a time.</p>
+    <div class="timeline">${recaps.map((r) => `<div class="card"><div class="note">${new Date(r.at).toLocaleString()}</div>
+      <p>${esc(r.summary)}</p>
+      ${r.built.length ? `<ul class="check">${r.built.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+      ${r.decisionIds.length ? `<p class="note">Decisions: ${r.decisionIds.map((id) => `<a href="#" data-decision="${id}">#${id}</a>`).join(", ")}</p>` : ""}
+      ${r.review ? `<p><span class="pill weak">Review</span> ${esc(r.review)}</p>` : ""}</div>`).join("")}</div>`;
+}
+
+async function exportFile(kind) {
+  const r = await api("GET", q("/api/export?kind=" + kind));
+  const url = URL.createObjectURL(new Blob([r.markdown], { type: "text/markdown" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = r.filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Print the viva pack: the browser's "Save as PDF" turns it into a PDF. */
+async function printViva() {
+  const r = await api("GET", q("/api/export?kind=viva"));
+  const html = esc(r.markdown).split("\n").map((l) =>
+    l.startsWith("# ") ? `<h1>${l.slice(2)}</h1>` : l.startsWith("## ") ? `<h2>${l.slice(3)}</h2>` : l.startsWith("  - ") ? `<div style="margin-left:2em">• ${l.slice(4)}</div>` : l.startsWith("- ") ? `<div>• ${l.slice(2)}</div>` : l ? `<p>${l}</p>` : "").join("")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/_(.+?)_/g, "<em>$1</em>").replace(/`(.+?)`/g, "<code>$1</code>");
+  document.getElementById("print").innerHTML = html;
+  window.print();
 }
 
 function bind() {
   app.querySelectorAll("[data-go]").forEach((el) => el.addEventListener("click", () => go(el.dataset.go)));
   app.querySelectorAll("[data-decision]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); go("decisions", Number(el.dataset.decision)); }));
   app.querySelectorAll("[data-open-scenario]").forEach((el) => el.addEventListener("click", () => go("scenarios", Number(el.dataset.openScenario))));
+  app.querySelectorAll("[data-export]").forEach((el) => el.addEventListener("click", () => exportFile(el.dataset.export).catch((e) => toast(e.message))));
+  app.querySelectorAll("[data-print]").forEach((el) => el.addEventListener("click", () => printViva().catch((e) => toast(e.message))));
   app.querySelectorAll("[data-save-reason]").forEach((el) => el.addEventListener("click", async () => {
-    try { await api("POST", `/api/decisions/${el.dataset.saveReason}/reason`, { reason: document.getElementById("reason").value }); toast("Reason saved"); document.activeElement.blur(); await refresh(true); }
+    try { await api("POST", q(`/api/decisions/${el.dataset.saveReason}/reason`), { reason: document.getElementById("reason").value }); toast("Reason saved"); document.activeElement.blur(); await refresh(true); }
     catch (e) { toast(e.message); }
   }));
   app.querySelectorAll("[data-scenario]").forEach((el) => el.addEventListener("click", async () => {
     try {
       const body = el.dataset.scenario ? { decisionId: Number(el.dataset.scenario) } : {};
-      const s = await api("POST", "/api/scenarios/next", body);
+      const s = await api("POST", q("/api/scenarios/next"), body);
       if (s.lockedUntil) return toast("Next scenario unlocks " + new Date(s.lockedUntil).toLocaleString());
       await refresh(); go("scenarios", s.id);
     } catch (e) { toast(e.message); }
   }));
   app.querySelectorAll("[data-answer]").forEach((el) => el.addEventListener("click", async () => {
-    try { await api("POST", `/api/scenarios/${el.dataset.answer}/answer`, { answer: document.getElementById("answer").value }); document.activeElement.blur(); await refresh(true); toast("Answer locked in"); }
+    try { await api("POST", q(`/api/scenarios/${el.dataset.answer}/answer`), { answer: document.getElementById("answer").value }); document.activeElement.blur(); await refresh(true); toast("Answer locked in"); }
     catch (e) { toast(e.message); }
   }));
   app.querySelectorAll("[data-copy]").forEach((el) => el.addEventListener("click", () => {
     navigator.clipboard.writeText(document.getElementById(el.dataset.copy).textContent).then(() => toast("Copied"), () => toast("Copy failed"));
   }));
   app.querySelectorAll("[data-practice]").forEach((el) => el.addEventListener("click", async () => {
-    try { const r = await api("GET", `/api/decisions/${el.dataset.practice}/practice`); practice = { ...r, i: 0, answers: [], revealed: false }; go("practice"); }
+    try { const r = await api("GET", q(`/api/decisions/${el.dataset.practice}/practice`)); practice = { ...r, i: 0, answers: [], revealed: false, graded: false }; go("review"); }
     catch (e) { toast(e.message); }
   }));
+  app.querySelectorAll("[data-grade]").forEach((el) => el.addEventListener("click", async () => {
+    try { await api("POST", q(`/api/decisions/${practice.decision.id}/review`), { result: el.dataset.grade }); practice.graded = true; toast("Saved. It comes back when it's due."); await refresh(true); }
+    catch (e) { toast(e.message); }
+  }));
+  const search = document.getElementById("search");
+  if (search) search.addEventListener("input", () => {
+    filters.q = search.value;
+    document.getElementById("decision-list").innerHTML = filtered().reverse().map(decisionRow).join("") || `<div class="empty">Nothing matches.</div>`;
+    app.querySelectorAll("#decision-list [data-decision]").forEach((el) => el.addEventListener("click", () => go("decisions", Number(el.dataset.decision))));
+  });
+  const fs = document.getElementById("f-status");
+  if (fs) fs.addEventListener("change", () => { filters.status = fs.value; render(); });
+  const ft = document.getElementById("f-topic");
+  if (ft) ft.addEventListener("change", () => { filters.topic = ft.value; render(); });
   const exit = app.querySelector("[data-practice-exit]");
   if (exit) exit.addEventListener("click", () => { practice = null; render(); });
   const reveal = app.querySelector("[data-practice-reveal]");
@@ -328,15 +492,17 @@ function bind() {
   });
   const next = app.querySelector("[data-practice-next]");
   if (next) next.addEventListener("click", () => { practice.i++; practice.revealed = false; render(); });
+  if (view.tab === "decisions" && view.id && state) loadCode(state.decisions.find((d) => d.id === view.id) || {});
 }
 
 function fromHash() {
-  const m = location.hash.match(/^#(overview|decisions|scenarios|practice)(?:\/(\d+))?$/);
+  const m = location.hash.match(/^#(overview|decisions|review|scenarios|profile|recaps)(?:\/(\d+))?$/);
   if (m) go(m[1], m[2] ? Number(m[2]) : null);
+  else render();
 }
 window.addEventListener("hashchange", fromHash);
-refresh(true).then(fromHash).catch((e) => { app.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; });
-setInterval(() => refresh().catch(() => {}), 3000);
+loadProjects().then(() => refresh(true)).then(() => { listen(); fromHash(); })
+  .catch((e) => { app.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; });
 </script>
 </body>
 </html>

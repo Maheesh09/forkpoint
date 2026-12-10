@@ -1,53 +1,53 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { startDashboard } from "./dashboard.js";
+import { doctor } from "./doctor.js";
+import { renderDecisions, renderViva } from "./export.js";
+import { forkpointHome, isUnsafeProjectDir, listProjects, MODES, readConfig, writeConfig } from "./home.js";
+import { runHook } from "./hook.js";
 import { nextScenario } from "./scenarios.js";
-import { runHook, findRoot } from "./hook.js";
-import { ALL_TOOLS, init } from "./init.js";
 import { serve } from "./server.js";
+import { cleanLegacy, remove, setup, TARGETS } from "./setup.js";
 import { Store } from "./store.js";
 import { VERSION } from "./version.js";
-const HELP = `forkpoint ${VERSION} — you make the design decisions, the AI writes the code.
+const HELP = `forkpoint ${VERSION}: you make the design decisions, the AI writes the code.
 
-Usage:
-  forkpoint init [--level guided|challenge] [--tools claude,cursor,copilot] [--no-hooks] [--root DIR]
-      Set up Forkpoint in a project: MCP config + rules for each AI tool, and a Claude Code hook.
-  forkpoint dashboard [--port 4777] [--no-open] [--root DIR]
-      Open the local dashboard: journal, defensibility score, scenarios and practice questions.
+Setup (once per computer):
+  forkpoint setup [--strict] [--only claude,cursor,copilot,vscode] [--vscode-profile]
+      Register the MCP server at user level in each AI tool found. Nothing is written into your projects.
+      --strict also adds a Claude Code hook that blocks edits while a decision waits for you.
+  forkpoint doctor [--fix]
+      Check Node, each tool's registration, the server, and project detection. --fix removes v0.2 files.
+  forkpoint remove
+      Unregister Forkpoint from every tool. Your journals in ${forkpointHome()} are kept.
+
+Every day:
+  forkpoint mode [quick|learn|adaptive]
+      quick: major decisions only. learn: every decision, with checks. adaptive (default): asks about what you don't know yet.
+  forkpoint dashboard [--port 4777] [--no-open]
+      Local dashboard: score, journal, skill profile, recaps, scenarios and practice.
+  forkpoint export [--viva] [--out FILE] [--root DIR]
+      Write DECISIONS.md (or a viva pack) into the project.
+  forkpoint log [--root DIR]        Print the project's decisions.
   forkpoint scenario [--decision ID] [--root DIR]
-      Show the next consequence scenario for one of your decisions.
-  forkpoint log [--root DIR]
-      Print the project's decision journal.
-  forkpoint level guided|challenge [--root DIR]
-      guided: options with tradeoffs are shown. challenge: you answer before seeing options.
-  forkpoint serve --root DIR
-      Run the MCP server over stdio (editors start this for you).
-  forkpoint hook
-      Claude Code PreToolUse hook (configured by init).
+      Show the next consequence scenario.
+
+Used by your tools:
+  forkpoint serve [--root DIR]      Run the MCP server over stdio.
+  forkpoint hook                    Claude Code PreToolUse hook (setup --strict).
 `;
 function flag(args, name) {
     const i = args.indexOf(name);
     return i !== -1 ? args[i + 1] : undefined;
 }
-function rootFrom(args) {
+function storeFrom(args) {
     const explicit = flag(args, "--root");
-    if (explicit)
-        return resolve(explicit);
-    return findRoot(process.cwd()) ?? process.cwd();
-}
-function parseLevel(value, fallback) {
-    if (value === undefined)
-        return fallback;
-    if (value === "guided" || value === "challenge")
-        return value;
-    fail(`Unknown level "${value}". Use guided or challenge.`);
-}
-function requireStore(args) {
-    const store = new Store(rootFrom(args));
-    if (!store.isInitialized())
-        fail("not initialized here. Run `forkpoint init` first.");
-    return store;
+    const dir = resolve(explicit ?? process.cwd());
+    if (!explicit && isUnsafeProjectDir(dir))
+        fail("run this inside a project folder, or pass --root DIR.");
+    return new Store(dir);
 }
 function openInBrowser(url) {
     const [cmd, cmdArgs] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
@@ -64,38 +64,86 @@ function fail(message) {
     console.error(`forkpoint: ${message}`);
     process.exit(1);
 }
+function printSteps(results) {
+    for (const r of results)
+        console.log(`  ${r.ok ? "✓" : "✗"} ${r.target}: ${r.message}`);
+    return results.every((r) => r.ok);
+}
 async function main() {
     const [command, ...args] = process.argv.slice(2);
     switch (command) {
-        case "init": {
-            const root = resolve(flag(args, "--root") ?? process.cwd());
-            const tools = (flag(args, "--tools")?.split(",").map((t) => t.trim()) ?? ALL_TOOLS);
-            const bad = tools.filter((t) => !ALL_TOOLS.includes(t));
+        case "setup": {
+            const only = flag(args, "--only")?.split(",").map((t) => t.trim());
+            const bad = only?.filter((t) => !TARGETS.includes(t)) ?? [];
             if (bad.length)
-                fail(`Unknown tool(s): ${bad.join(", ")}. Use ${ALL_TOOLS.join(", ")}.`);
-            const existing = new Store(root);
-            const level = parseLevel(flag(args, "--level"), existing.isInitialized() ? existing.config().level : "guided");
-            const changed = init({ root, level, tools, hooks: !args.includes("--no-hooks") });
-            console.log(`Forkpoint set up in ${root} (level: ${level})\n`);
-            for (const file of changed)
-                console.log(`  ✓ ${file}`);
-            console.log(`\nNext: restart your AI tool so it loads the "forkpoint" MCP server, then build as usual.` +
-                `\nCommit .forkpoint/ and docs/decisions/ so your decision journal lives with the code.`);
+                fail(`unknown tool(s): ${bad.join(", ")}. Use ${TARGETS.join(", ")}.`);
+            console.log(`Setting up Forkpoint ${VERSION}\n`);
+            const ok = printSteps(setup({ only, strict: args.includes("--strict"), vscodeProfile: args.includes("--vscode-profile") }));
+            console.log(`\nRestart your AI tools (or start a new chat) so they load the "forkpoint" server. Then build as usual.` +
+                `\nRun \`forkpoint doctor\` inside a project to check everything.`);
+            if (!ok)
+                process.exitCode = 1;
+            return;
+        }
+        case "remove": {
+            const results = remove();
+            if (!results.length)
+                console.log("Forkpoint was not registered anywhere.");
+            else
+                printSteps(results);
+            console.log(`\nYour journals are still in ${forkpointHome()}. Delete that folder to remove them too.`);
+            return;
+        }
+        case "doctor": {
+            const cwd = resolve(flag(args, "--root") ?? process.cwd());
+            if (args.includes("--fix") && !isUnsafeProjectDir(cwd)) {
+                new Store(cwd); // imports the old journal first, so nothing is lost
+                const changed = cleanLegacy(cwd);
+                if (changed.length)
+                    console.log(`Removed Forkpoint 0.2 entries from:\n${changed.map((f) => `  ${f}`).join("\n")}\n`);
+            }
+            const findings = await doctor(cwd);
+            for (const f of findings) {
+                console.log(`${f.ok === true ? "✓" : f.ok === "warn" ? "!" : "✗"} ${f.title}${f.detail ? `\n    ${f.detail}` : ""}`);
+            }
+            if (findings.some((f) => f.ok === false))
+                process.exitCode = 1;
+            return;
+        }
+        case "mode": {
+            const value = args[0];
+            if (!value)
+                return console.log(`Mode: ${readConfig().mode}`);
+            if (!MODES.includes(value))
+                fail(`unknown mode "${value}". Use ${MODES.join(", ")}.`);
+            writeConfig({ mode: value });
+            console.log(`Mode set to ${value}.`);
             return;
         }
         case "dashboard": {
-            const store = requireStore(args);
             const port = Number(flag(args, "--port") ?? 4777);
             if (!Number.isInteger(port) || port < 1 || port > 65535)
-                fail(`Invalid port "${flag(args, "--port")}".`);
-            const { url } = await startDashboard(store, port);
-            console.log(`Forkpoint dashboard for ${store.config().project}: ${url}\nPress Ctrl+C to stop.`);
+                fail(`invalid port "${flag(args, "--port")}".`);
+            const here = isUnsafeProjectDir(process.cwd()) ? undefined : new Store(flag(args, "--root") ?? process.cwd());
+            const initial = here?.exists() ? here.project.id : listProjects()[0]?.id;
+            const { url } = await startDashboard({ port, project: initial });
+            console.log(`Forkpoint dashboard: ${url}\nPress Ctrl+C to stop.`);
             if (!args.includes("--no-open"))
                 openInBrowser(url);
             return;
         }
+        case "export": {
+            const store = storeFrom(args);
+            if (!store.exists())
+                fail("no decisions recorded for this project yet.");
+            const viva = args.includes("--viva");
+            const out = resolve(store.root, flag(args, "--out") ?? (viva ? "VIVA-PACK.md" : "DECISIONS.md"));
+            writeFileSync(out, viva ? renderViva(store) : renderDecisions(store));
+            console.log(`Wrote ${out}`);
+            return;
+        }
         case "scenario": {
-            const store = requireStore(args);
+            const store = storeFrom(args);
             const id = flag(args, "--decision");
             const next = nextScenario(store, id === undefined ? undefined : Number(id));
             if (!next)
@@ -106,31 +154,30 @@ async function main() {
             console.log(`Answer it in the dashboard (forkpoint dashboard), or ask your AI: "Play Forkpoint scenario #${next.id} with me".`);
             return;
         }
-        case "serve":
-            return serve(new Store(rootFrom(args)));
-        case "hook":
-            return runHook();
         case "log": {
-            const store = requireStore(args);
+            const store = storeFrom(args);
             const all = store.all();
             if (!all.length)
                 return console.log("No decisions recorded yet.");
             for (const d of all) {
-                const state = d.status === "decided" ? `✅ ${d.chosen}` : d.status === "skipped" ? "⏭  skipped" : "⏳ pending";
+                const state = d.status === "pending" ? "⏳ pending" : d.status === "skipped" ? "⏭  skipped" : d.by === "auto" ? `🤖 ${d.chosen} (auto)` : `✅ ${d.chosen}`;
                 console.log(`#${d.id} [${d.category}] ${d.title}\n    ${state}${d.reason ? `\n    why: ${d.reason}` : ""}`);
             }
             const skipped = all.filter((d) => d.status === "skipped").length;
-            const decided = all.filter((d) => d.status === "decided").length;
+            const decided = all.filter((d) => d.status === "decided" && d.by !== "auto").length;
             console.log(`\n${decided} decided by you, ${skipped} skipped${skipped ? " (review these before a viva)" : ""}.`);
             return;
         }
-        case "level": {
-            const store = requireStore(args);
-            const level = parseLevel(args[0], store.config().level);
-            store.writeConfig({ ...store.config(), level });
-            console.log(`Level set to ${level}.`);
-            return;
+        case "serve": {
+            const root = flag(args, "--root");
+            return serve(root ? { root: resolve(root) } : {});
         }
+        case "hook":
+            return runHook();
+        case "init":
+        case "level":
+            fail(`\`${command}\` was removed in 0.3. Run \`forkpoint setup\` once per computer instead: nothing is written into projects any more` +
+                (command === "level" ? ", and `forkpoint mode` replaces levels." : "."));
         case "--version":
         case "-v":
             return console.log(VERSION);

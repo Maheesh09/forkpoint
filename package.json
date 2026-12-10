@@ -1,10 +1,10 @@
 {
   "name": "forkpoint",
-  "version": "0.2.0",
-  "description": "You make the design decisions, the AI writes the code. Decision points for Claude Code, Cursor and Copilot via MCP.",
+  "version": "0.3.0",
+  "description": "You make the design decisions, the AI writes the code. Design decision points for Claude Code, Cursor and Copilot over MCP, with an adaptive skill profile.",
   "scripts": {
     "build": "node scripts/embed-ui.mjs && tsc",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node scripts/test.mjs"
   },
   "keywords": [
     "mcp",
@@ -33,6 +33,6 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

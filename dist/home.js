@@ -1,0 +1,178 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { basename, dirname, join, parse, resolve, sep } from "node:path";
+/**
+ * Everything Forkpoint keeps lives in the user's home folder, never in the project:
+ *
+ *   ~/.forkpoint/
+ *     config.json                 global settings (mode, …)
+ *     profile.json                skill profile across all projects
+ *     projects/<name>-<hash>/     one journal per project
+ *
+ * FORKPOINT_HOME overrides the location (tests, portable installs).
+ */
+export function forkpointHome() {
+    return process.env.FORKPOINT_HOME ? resolve(process.env.FORKPOINT_HOME) : join(homedir(), ".forkpoint");
+}
+export const MODES = ["quick", "learn", "adaptive"];
+const DEFAULT_CONFIG = { version: 2, mode: "adaptive" };
+export function readConfig() {
+    const file = join(forkpointHome(), "config.json");
+    const raw = readJson(file);
+    const mode = raw?.mode && MODES.includes(raw.mode) ? raw.mode : DEFAULT_CONFIG.mode;
+    return { ...DEFAULT_CONFIG, ...raw, version: 2, mode };
+}
+export function writeConfig(update) {
+    const next = { ...readConfig(), ...update, version: 2 };
+    writeJsonAtomic(join(forkpointHome(), "config.json"), next);
+    return next;
+}
+/** The nearest folder at or above `start` that holds a `.git` entry, or undefined. */
+export function findGitRoot(start) {
+    let dir = resolve(start);
+    for (;;) {
+        if (existsSync(join(dir, ".git")))
+            return dir;
+        const parent = dirname(dir);
+        if (parent === dir)
+            return undefined;
+        dir = parent;
+    }
+}
+/** The repository's `origin` remote (or the first remote), read straight from .git/config. */
+export function gitRemote(root) {
+    const gitDir = resolveGitDir(root);
+    if (!gitDir)
+        return undefined;
+    // Worktrees keep config in the common dir.
+    const common = existsSync(join(gitDir, "commondir")) ? resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim()) : gitDir;
+    let config;
+    try {
+        config = readFileSync(join(common, "config"), "utf8");
+    }
+    catch {
+        return undefined;
+    }
+    const remotes = new Map();
+    let current;
+    for (const line of config.split(/\r?\n/)) {
+        const section = line.match(/^\s*\[remote\s+"([^"]+)"\]\s*$/);
+        if (section) {
+            current = section[1];
+            continue;
+        }
+        if (/^\s*\[/.test(line))
+            current = undefined;
+        const url = current && line.match(/^\s*url\s*=\s*(.+?)\s*$/);
+        if (url && current && !remotes.has(current))
+            remotes.set(current, url[1]);
+    }
+    return remotes.get("origin") ?? remotes.values().next().value;
+}
+function resolveGitDir(root) {
+    const dotGit = join(root, ".git");
+    try {
+        if (statSync(dotGit).isDirectory())
+            return dotGit;
+        const m = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m);
+        return m ? resolve(root, m[1].trim()) : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+/**
+ * "git@github.com:Me/App.git", "https://github.com/me/app" and "ssh://git@github.com/me/app.git"
+ * all become "github.com/me/app", so the same repo cloned twice (or over another protocol) maps to one journal.
+ */
+export function normalizeRemote(url) {
+    let u = url.trim();
+    u = u.replace(/^[a-z+]+:\/\//i, ""); // scheme
+    u = u.replace(/^[^@/]+@/, ""); // user@
+    u = u.replace(/^([^/:]+):(?!\d+\/)/, "$1/"); // scp-like host:path
+    u = u.replace(/^([^/:]+):\d+\//, "$1/"); // explicit port
+    u = u.replace(/\.git\/?$/i, "").replace(/\/+$/, "");
+    return u.toLowerCase();
+}
+function normalizePath(p) {
+    const abs = resolve(p);
+    return process.platform === "win32" || process.platform === "darwin" ? abs.toLowerCase() : abs;
+}
+/** Identify the project that `dir` belongs to: its git root and remote if any, else the folder itself. */
+export function identifyProject(dir) {
+    const root = findGitRoot(dir) ?? resolve(dir);
+    const remote = gitRemote(root);
+    const key = remote ? `git:${normalizeRemote(remote)}` : `path:${normalizePath(root)}`;
+    const hash = createHash("sha256").update(key).digest("hex").slice(0, 10);
+    const rawName = remote ? normalizeRemote(remote).split("/").pop() : basename(root);
+    const name = slug(rawName) || "project";
+    return { id: `${name}-${hash}`, name, root, remote };
+}
+export function projectsDir() {
+    return join(forkpointHome(), "projects");
+}
+/** All projects that have a journal, most recently active first. */
+export function listProjects() {
+    const base = projectsDir();
+    if (!existsSync(base))
+        return [];
+    const out = [];
+    for (const id of readdirSync(base)) {
+        const dir = join(base, id);
+        const info = readJson(join(dir, "project.json"));
+        if (!info)
+            continue;
+        let updatedAt;
+        try {
+            updatedAt = statSync(join(dir, "decisions.json")).mtime.toISOString();
+        }
+        catch {
+            updatedAt = undefined;
+        }
+        out.push({ ...info, id, dir, updatedAt });
+    }
+    return out.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+}
+/**
+ * Folders that are never a project: the home folder itself, filesystem roots and system folders.
+ * A server started there (e.g. by an editor with no folder open) must ask for `project_path` instead.
+ */
+export function isUnsafeProjectDir(dir) {
+    const p = normalizePath(dir);
+    const exact = [homedir(), forkpointHome(), parse(p).root, "/var", "/tmp", "/private", "/opt", "/home", "/Users", "/root"].map(normalizePath);
+    if (exact.includes(p))
+        return true;
+    // Folders whose whole subtree belongs to the system or to installed programs.
+    const trees = [
+        "/bin", "/sbin", "/usr", "/etc", "/proc", "/dev", "/sys", "/boot", "/System", "/Library", "/Applications",
+        process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramData,
+        process.env.APPDATA, process.env.LOCALAPPDATA,
+    ]
+        .filter((s) => !!s)
+        .map(normalizePath);
+    return trees.some((t) => p === t || p.startsWith(t.endsWith(sep) ? t : t + sep));
+}
+// ---------------------------------------------------------------------------
+// Small file helpers
+export function readJson(file) {
+    try {
+        return JSON.parse(readFileSync(file, "utf8"));
+    }
+    catch {
+        return undefined;
+    }
+}
+export function writeJsonAtomic(file, value) {
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
+    renameSync(tmp, file);
+}
+export function slug(s) {
+    return s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 50);
+}

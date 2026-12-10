@@ -1,48 +1,133 @@
 {
   "name": "forkpoint",
   "displayName": "Forkpoint",
-  "description": "You make the design decisions, the AI writes the code. Catches design changes made without a decision and shows how well you can defend your project.",
-  "version": "0.2.0",
+  "description": "You make the design decisions, the AI writes the code. Connects Forkpoint to your editor's AI chat with no setup, and shows how well you can defend your project.",
+  "version": "0.3.0",
   "publisher": "maheesh09",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/Maheesh09/forkpoint" },
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["Education", "Other"],
-  "keywords": ["ai", "mcp", "adr", "architecture", "learning"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Maheesh09/forkpoint"
+  },
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "ai",
+    "mcp",
+    "adr",
+    "architecture",
+    "learning"
+  ],
   "main": "./dist/extension.js",
-  "activationEvents": ["workspaceContains:.forkpoint/config.json", "onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
-      { "command": "forkpoint.openDashboard", "title": "Open Dashboard", "category": "Forkpoint", "icon": "$(dashboard)" },
-      { "command": "forkpoint.recordDecision", "title": "Record a Decision", "category": "Forkpoint", "icon": "$(add)" },
-      { "command": "forkpoint.nextScenario", "title": "New Consequence Scenario", "category": "Forkpoint", "icon": "$(zap)" },
-      { "command": "forkpoint.refresh", "title": "Refresh", "category": "Forkpoint", "icon": "$(refresh)" },
-      { "command": "forkpoint.init", "title": "Set Up in This Workspace", "category": "Forkpoint" },
-      { "command": "forkpoint.openDecision", "title": "Open Decision", "category": "Forkpoint" }
+      {
+        "command": "forkpoint.openDashboard",
+        "title": "Open Dashboard",
+        "category": "Forkpoint",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "forkpoint.recordDecision",
+        "title": "Record a Decision",
+        "category": "Forkpoint",
+        "icon": "$(add)"
+      },
+      {
+        "command": "forkpoint.nextScenario",
+        "title": "New Consequence Scenario",
+        "category": "Forkpoint",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "forkpoint.refresh",
+        "title": "Refresh",
+        "category": "Forkpoint",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "forkpoint.setMode",
+        "title": "Set Mode (quick, learn, adaptive)",
+        "category": "Forkpoint"
+      },
+      {
+        "command": "forkpoint.exportDecisions",
+        "title": "Export DECISIONS.md",
+        "category": "Forkpoint"
+      },
+      {
+        "command": "forkpoint.checkConnection",
+        "title": "Check AI Connection",
+        "category": "Forkpoint"
+      },
+      {
+        "command": "forkpoint.sampleDecision",
+        "title": "Try a Sample Decision",
+        "category": "Forkpoint"
+      },
+      {
+        "command": "forkpoint.showWalkthrough",
+        "title": "Get Started",
+        "category": "Forkpoint"
+      },
+      {
+        "command": "forkpoint.openDecision",
+        "title": "Open Decision",
+        "category": "Forkpoint"
+      }
     ],
     "views": {
-      "explorer": [{ "id": "forkpoint.decisions", "name": "Forkpoint Decisions" }]
+      "explorer": [
+        {
+          "id": "forkpoint.decisions",
+          "name": "Forkpoint Decisions"
+        }
+      ]
     },
     "viewsWelcome": [
       {
         "view": "forkpoint.decisions",
-        "contents": "Forkpoint is not set up in this workspace.\n[Set up Forkpoint](command:forkpoint.init)",
-        "when": "!forkpoint.initialized"
-      },
-      {
-        "view": "forkpoint.decisions",
-        "contents": "No decisions yet. Build with your AI assistant: it will stop and ask you at each design choice.\n[Record a decision yourself](command:forkpoint.recordDecision)",
-        "when": "forkpoint.initialized"
+        "contents": "No decisions yet. Ask your AI to build something: at each real design choice it shows short options and you reply with a letter.\n[Get started](command:forkpoint.showWalkthrough)\n[Record a decision yourself](command:forkpoint.recordDecision)",
+        "when": "!forkpoint.hasDecisions"
       }
     ],
     "menus": {
       "view/title": [
-        { "command": "forkpoint.openDashboard", "when": "view == forkpoint.decisions", "group": "navigation@1" },
-        { "command": "forkpoint.nextScenario", "when": "view == forkpoint.decisions", "group": "navigation@2" },
-        { "command": "forkpoint.recordDecision", "when": "view == forkpoint.decisions", "group": "navigation@3" },
-        { "command": "forkpoint.refresh", "when": "view == forkpoint.decisions", "group": "navigation@4" }
+        {
+          "command": "forkpoint.openDashboard",
+          "when": "view == forkpoint.decisions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "forkpoint.nextScenario",
+          "when": "view == forkpoint.decisions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "forkpoint.recordDecision",
+          "when": "view == forkpoint.decisions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "forkpoint.refresh",
+          "when": "view == forkpoint.decisions",
+          "group": "navigation@4"
+        }
       ],
-      "commandPalette": [{ "command": "forkpoint.openDecision", "when": "false" }]
+      "commandPalette": [
+        {
+          "command": "forkpoint.openDecision",
+          "when": "false"
+        }
+      ]
     },
     "configuration": {
       "title": "Forkpoint",
@@ -61,18 +146,73 @@
           "type": "number",
           "default": 4777,
           "description": "Port for the local dashboard. The next free port is used if it is busy."
+        },
+        "forkpoint.registerMcpServer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Register the Forkpoint MCP server for this editor's AI chat. Skipped automatically when `forkpoint setup` already registered it."
         }
       }
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "forkpoint.mcp",
+        "label": "Forkpoint"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "forkpoint.welcome",
+        "title": "Get started with Forkpoint",
+        "description": "The AI writes the code. You make the decisions. Three steps, about a minute.",
+        "steps": [
+          {
+            "id": "connect",
+            "title": "Forkpoint is connected to your AI chat",
+            "description": "The extension registers the Forkpoint MCP server for you, using the editor's own runtime. No CLI and no Node.js install.\n[Check the connection](command:forkpoint.checkConnection)",
+            "media": {
+              "markdown": "media/connect.md"
+            },
+            "completionEvents": [
+              "onCommand:forkpoint.checkConnection"
+            ]
+          },
+          {
+            "id": "mode",
+            "title": "Pick how often Forkpoint asks",
+            "description": "adaptive (default) asks only about what you don't know yet. learn asks every decision. quick asks only the big ones. You can also say it in chat.\n[Choose a mode](command:forkpoint.setMode)",
+            "media": {
+              "markdown": "media/mode.md"
+            },
+            "completionEvents": [
+              "onCommand:forkpoint.setMode"
+            ]
+          },
+          {
+            "id": "sample",
+            "title": "Make a sample decision",
+            "description": "See what a decision looks like: one question, up to three options, one line each. Reply with a letter.\n[Try a sample decision](command:forkpoint.sampleDecision)",
+            "media": {
+              "markdown": "media/sample.md"
+            },
+            "completionEvents": [
+              "onCommand:forkpoint.sampleDecision"
+            ]
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
-    "build": "node ../scripts/embed-ui.mjs && esbuild src/extension.ts --bundle --platform=node --target=node18 --format=cjs --external:vscode --outfile=dist/extension.js",
+    "build": "node ../scripts/embed-ui.mjs && esbuild src/extension.ts --bundle --platform=node --target=node18 --format=cjs --external:vscode --outfile=dist/extension.js && esbuild ../src/cli.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist/forkpoint.js",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && vsce package --no-dependencies --out forkpoint.vsix"
+    "package": "npm run build && vsce package --no-dependencies --out forkpoint.vsix",
+    "test:vscode": "node test-vscode/run.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "@types/vscode": "1.90.0",
+    "@types/vscode": "1.101.0",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"

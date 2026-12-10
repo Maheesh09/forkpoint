@@ -4,75 +4,113 @@
 
 AI coding tools make the design choices for you, so you end up with a project you can't defend:
 *"Why this database? Why not WebSockets? What breaks at 10x users?"* Forkpoint fixes that without
-slowing you down. At every important design fork, your AI assistant stops, shows you the options with
-honest tradeoffs, and lets **you** choose. Then it builds what you chose.
+slowing you down. At the important design forks, your AI assistant shows you short options, you reply
+with a letter, and it builds what you chose. It asks less as you learn.
 
-Everything you decide becomes a decision journal (ADRs) in your repo, in your own words, ready for a
-viva, a code review or an interview.
+Works with **Claude Code**, **Cursor** and **GitHub Copilot in VS Code** through MCP.
 
-Works with **Claude Code**, **Cursor** and **GitHub Copilot (VS Code agent mode)** through MCP.
-
-| Part | What it does |
-|---|---|
-| **MCP server + rules** | Your AI stops at each design fork and lets you choose |
-| **Consequence scenarios** | Later, your choices meet the real world: "5,000 users just came online" |
-| **Dashboard** | Your journal, a defensibility score, scenarios and practice questions |
-| **VS Code / Cursor extension** | Catches dependencies added without a decision, shows your score in the status bar |
+```
+🔀 #3 Live updates for the todo list?
+A. Polling: simplest, wasteful at scale
+B. WebSockets: real-time, more to manage
+C. SSE: real-time one-way, simple
+Reply with a letter (add "because…" if you like)
+```
 
 ## Quick start
 
-Forkpoint is not on npm yet. Install it from GitHub once (recommended, especially on Windows):
+**VS Code or Cursor:** install the Forkpoint extension. It connects the MCP server to your AI chat by
+itself, using the editor's own runtime. No CLI and no Node.js needed.
+
+**Claude Code (or any tool), once per computer:**
 
 ```bash
 npm install -g https://github.com/Maheesh09/forkpoint/tarball/main
-
-# then, inside the project you are building
-forkpoint init
+forkpoint setup
 ```
 
-Use the tarball URL above, not `github:Maheesh09/forkpoint`: npm has a bug with global installs from git URLs.
+`setup` registers Forkpoint at user level in every tool it finds (Claude Code, Cursor, VS Code
+Copilot). **Nothing is written into your projects.** Restart your AI tools and build as usual.
+Check everything with `forkpoint doctor` inside a project.
 
-To update later, run the same install command again.
+> Use the tarball URL, not `github:Maheesh09/forkpoint`: npm has a bug with global installs from git URLs.
+> Once Forkpoint is on npm, `npx forkpoint setup` is all you need.
 
-Restart your AI tool, then build as usual. When the AI hits a real design choice you'll see:
+## How a session goes
 
-```
-🔀 Decision #3: How should clients receive live updates?
-A dashboard needs order status updates within a second.
+1. **System map first.** The AI gives a 5-line plan: the parts, how they connect, which decisions shape them.
+2. **Decisions up front.** The 2–4 big decisions come together in one message. Reply like `3C 4A`.
+   A letter is a full answer; a reason is welcome, never required. Then the AI builds without stopping.
+3. **Why-notes.** After each step, two lines linking the code to your decision: *"Auth middleware checks
+   the JWT on every request, because you chose stateless tokens (#2)."*
+4. **One quick check** after a feature, on topics you're still learning. Answer or skip.
+5. **A recap** at the end: what was built, the decisions, one thing to review. Saved as viva prep.
 
-A. Polling             + simple          − wasteful at scale
-B. WebSockets          + real-time       − connection state to manage
-C. Server-Sent Events  + simple push     − one direction only
+## Modes
 
-Which would you pick, and why? (one line is enough)
-```
+| Mode | Decisions | Checks |
+|---|---|---|
+| `adaptive` (default) | Only topics you're still learning. Topics you know well are decided for you with a one-line note ("Say 'ask me' to decide yourself") | Only weak topics |
+| `learn` | Every important decision | After every feature |
+| `quick` | Major decisions only | Off |
 
-Reply with your pick and one line of why. Reply `skip` to let the AI decide (it's tracked).
+Switch by saying it in chat (*"forkpoint quick mode"*), with `forkpoint mode quick`, or in the dashboard.
 
-## Levels
+## Your skill profile
 
-| Level | What you see |
+`~/.forkpoint/profile.json` keeps a score per topic (database, auth, caching, …) across all your projects:
+
+| Event | Score |
 |---|---|
-| `guided` (default) | Options and tradeoffs, then you choose |
-| `challenge` | Only the question. You answer first, then compare with the options |
+| Decided, the reason names a real tradeoff or constraint | +2 |
+| Decided, vague or no reason | +1 |
+| Skipped (the AI decided) | −1 |
+| Quick check correct / partial / wrong | +2 / +1 / −1 |
+| Scenario solid / partial / missed | +2 / +1 / −1 |
 
-```bash
-npx forkpoint level challenge
+The AI rates each reason (`none`, `vague` or `tradeoff`) when it records your answer. In adaptive mode a
+topic at 6 points or more stops being asked.
+
+## Where things live
+
+```
+~/.forkpoint/
+  config.json                 mode and settings
+  profile.json                skill profile across all projects
+  projects/<name>-<hash>/
+    project.json              root path, git remote, name
+    decisions.json            decisions, checks and scenarios
+    recaps.json               session recaps
 ```
 
-The AI's own recommendation is always hidden until you decide, so you think first.
+The project id comes from the git remote when there is one, so the same repo cloned twice shares one
+journal. Otherwise it comes from the folder path. A v0.2 `.forkpoint/` folder in a project is imported
+once, automatically; `forkpoint doctor --fix` then removes Forkpoint's entries from the old
+`CLAUDE.md`, `.mcp.json`, `.cursor/…` and `.vscode/…` files (your own content stays).
+
+The server finds your project from, in order: a `project_path` tool argument, the client's MCP roots,
+or the folder it was started in (never your home or a system folder).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `forkpoint init` | Sets up MCP config + rules for Claude Code, Cursor and Copilot, and a Claude Code hook. Options: `--level`, `--tools claude,cursor,copilot`, `--no-hooks`, `--root` |
-| `forkpoint dashboard` | Opens the local dashboard. Options: `--port`, `--no-open` |
-| `forkpoint scenario` | Shows the next consequence scenario. Option: `--decision ID` |
-| `forkpoint log` | Prints your decision journal |
-| `forkpoint level <guided\|challenge>` | Changes the level |
-| `forkpoint serve --root DIR` | Runs the MCP server (your editor starts it) |
-| `forkpoint hook` | Claude Code `PreToolUse` hook (set up by `init`) |
+| `forkpoint setup` | Register the server in each AI tool found. `--only claude,cursor,copilot,vscode`, `--vscode-profile` (also the older VS Code profile `mcp.json`), `--strict` (see below) |
+| `forkpoint doctor` | Check Node, each tool's registration, that the server starts, and project detection. `--fix` cleans v0.2 files |
+| `forkpoint remove` | Unregister from every tool. Journals are kept |
+| `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
+| `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
+| `forkpoint export` | Write `DECISIONS.md` into the project. `--viva` writes a viva pack, `--out FILE` |
+| `forkpoint log` | Print the project's decisions |
+| `forkpoint scenario` | Show the next consequence scenario |
+| `forkpoint serve` | Run the MCP server (your tools start it) |
+
+### Strict mode (Claude Code)
+
+`forkpoint setup --strict` also adds a Claude Code hook (in `~/.claude/settings.json`) that blocks file
+edits while a decision waits for you, and blocks installing a package (`npm i`, `pip install`,
+`dotnet add package`, `go get`, `cargo add`, …) that no decision covers. It only acts in projects that
+already have a Forkpoint journal.
 
 ## Dashboard
 
@@ -80,94 +118,42 @@ The AI's own recommendation is always hidden until you decide, so you think firs
 forkpoint dashboard
 ```
 
-Opens a local page (only on `localhost`) with:
+A local page (`localhost` only) that costs no AI tokens:
 
-- **Overview**: a defensibility score, what you can defend, weak reasons, and decisions the AI made for you
-- **Decisions**: every decision with the options that were on the table; edit your reason any time
-- **Scenarios**: answer consequence scenarios before looking anything up
-- **Practice**: viva-style questions built from your own decisions, with a checklist to compare against
-
-## Consequence scenarios
-
-Every few decisions, your AI offers a short *"what could go wrong"* scenario built from a decision you
-made, for example: *"You chose Server-Sent Events. A launch brings 5,000 users online at the same time."*
-You answer first (what breaks, what you'd change), then the AI explains what really happens and saves
-a verdict and a one-line lesson. Skipped decisions come first, because you never reasoned about them.
-
-Start one any time: ask your AI *"Give me a Forkpoint scenario"*, run `forkpoint scenario`, or use the
-dashboard. To make scenarios wait until some time after a decision, set `scenarioDelayHours` in
-`.forkpoint/config.json`.
-
-## VS Code / Cursor extension
-
-The extension adds what rules alone can't guarantee:
-
-- When a dependency or Docker Compose service appears in `package.json`, `requirements.txt`,
-  `pyproject.toml`, `*.csproj`, `go.mod`, `Cargo.toml` or a compose file, and no decision covers it,
-  it asks *"Why this one?"*. Record your reason in three short questions, or ask the AI to open a decision.
-- A **Forkpoint Decisions** list in the Explorer, a score in the status bar, and the dashboard inside the editor.
-- A notification when a decision is waiting for you in the AI chat.
-
-Install: download `forkpoint.vsix` from the [releases page](https://github.com/Maheesh09/forkpoint/releases),
-then in VS Code or Cursor open **Extensions** → `···` → **Install from VSIX...**
-
-## Preparing for a viva or interview
-
-Ask your assistant: *"Quiz me on my project decisions."* It calls `defend_decision` and examines you
-on your **own** recorded reasons: why not the alternatives, what breaks under load, and what changes
-when a new feature arrives. Skipped decisions and decisions with weak reasons come first.
-
-## What `init` writes
-
-| File | For |
-|---|---|
-| `.forkpoint/config.json`, `.forkpoint/decisions.json` | Settings and the decision journal |
-| `docs/decisions/NNNN-*.md` | One ADR per decision (written as you decide) |
-| `.mcp.json`, `CLAUDE.md`, `.claude/settings.json` | Claude Code: MCP server, rules, hook |
-| `.cursor/mcp.json`, `.cursor/rules/forkpoint.mdc` | Cursor |
-| `.vscode/mcp.json`, `.github/copilot-instructions.md` | GitHub Copilot in VS Code |
-
-Existing files are merged, not overwritten. Running `init` again is safe. Commit `.forkpoint/` and
-`docs/decisions/` so your journal lives with the code.
-
-> The generated MCP configs contain the absolute path to your project. If teammates clone the repo,
-> each person runs `forkpoint init` once.
-
-## How enforcement works
-
-- **Rules** (all tools): instruct the agent to call `open_decision` before design choices and wait.
-- **Claude Code hook** (strongest): blocks file edits while a decision is waiting for you, and blocks
-  installing a dependency (`npm i`, `pip install`, `dotnet add package`, `go get`, `cargo add`, …)
-  that no decision covers.
-- **Editor extension** (VS Code and Cursor, so Copilot too): catches new dependencies and compose
-  services that no decision covers, whichever AI or person added them.
+- **Overview:** a fair score from reason quality and practice. It needs 5 of your own decisions and some
+  practice before it says "Ready for questions".
+- **Decisions:** search and filters, the options that were on the table, and the files and commits that
+  implement each decision.
+- **Review:** weak decisions come back after 1, 3 and 7 days.
+- **Scenarios**, **Profile** (strengths and weak topics across projects) and **Recaps** (a timeline).
+- **Export:** `DECISIONS.md`, a viva pack in Markdown, or a PDF through your browser's print dialog.
+- Live updates, a project switcher and a mode switch.
 
 ## MCP tools
 
+Rules reach the AI as MCP server instructions (about 150 words), and each tool description carries
+the essentials, so nothing is written into your project. Three small tools, short replies:
+
 | Tool | Purpose |
 |---|---|
-| `open_decision` | Opens a decision with 2–4 options; returns the message to show you |
-| `record_decision` | Saves your choice and reason (or `skipped`), writes the ADR |
-| `list_decisions` | The journal, so the AI doesn't re-ask |
-| `defend_decision` | Examiner brief built from your recorded reasons |
-| `consequence_scenario` | A later event that stresses one of your decisions |
-| `record_scenario_answer` | Saves your scenario answer with a verdict and a lesson |
+| `forkpoint_plan` | At the start of a task: the batch of decisions (max 4, max 3 options, one line each). The server drops ones already decided and ones on topics you know, and returns the block to show |
+| `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, or link files to a decision |
+| `forkpoint_check` | `quiz`, `scenario`, `defend`, `recap`, `mode` |
 
 ## Development
 
 ```bash
 npm install
 cd extension && npm install && npm run build && cd ..
-npm test                          # builds and runs all tests
-cd extension && npm run package   # builds forkpoint.vsix
+npm test                              # builds and runs all tests
+cd extension && npm run package       # builds forkpoint.vsix
+cd extension && npm run test:vscode   # runs the extension in a real VS Code (use xvfb-run on Linux)
 ```
 
-The dashboard UI lives in `ui/dashboard.html` and is embedded into the build by `scripts/embed-ui.mjs`.
-
-Requires Node.js 18+.
+`dist/` is committed on purpose, so installs from GitHub need no build step. CI checks it is up to date.
+The dashboard UI lives in `ui/dashboard.html` and is embedded by `scripts/embed-ui.mjs`. Requires Node.js 20+.
 
 ## Roadmap
 
 - Hosted dashboard so a team (or a lecturer) can see a project's decisions
 - Scenarios generated from the actual code, not only the recorded tradeoffs
-- Decision prompts for architecture changes the extension can see (new folders, layers, migrations)

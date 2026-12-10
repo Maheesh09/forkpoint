@@ -1,308 +1,386 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { detectProject, RootsSource, rootUriToPath } from "./detect.js";
+import { Mode, MODES, readConfig, writeConfig } from "./home.js";
+import { checkTopics, decisionPolicy, readProfile, record } from "./profile.js";
 import { nextScenario, scenarioBrief } from "./scenarios.js";
-import { Decision, sameChoice, Store } from "./store.js";
+import { Decision, letterIndex, resolveAnswer, sameChoice, Store, TOPICS, tradeoffLine } from "./store.js";
 import { VERSION } from "./version.js";
 
-const CATEGORIES = [
-  "library",
-  "database",
-  "data-model",
-  "api-style",
-  "communication",
-  "auth",
-  "caching",
-  "concurrency",
-  "architecture",
-  "error-handling",
-  "infrastructure",
-  "other",
-] as const;
+/**
+ * The rules, delivered as MCP server instructions instead of files in the user's project.
+ * Kept to about 150 words: clients send them with every request.
+ */
+export const INSTRUCTIONS = `Forkpoint: the user makes the design decisions; you write the code.
+1. When a task involves real design choices (library, database, data model, API style, auth, caching, concurrency, architecture, infrastructure), first give a 5-line system map: the parts, how they connect, which decisions shape them. Then call forkpoint_plan once with the 2-4 big decisions. Show the block it returns exactly and wait for the reply.
+2. Record the reply with forkpoint_decide. A letter alone is a full answer; rate any reason none, vague or tradeoff. Then build without stopping. Raise a new decision mid-build only for a genuinely new fork.
+3. After each step, add a two-line why-note linking the code to the user's decision (#id).
+4. After a feature, if Forkpoint listed its topic for checks, ask one short recall question and log it (forkpoint_check quiz).
+5. At the end, give a 3-line recap and save it (forkpoint_check recap).
+Never bundle two choices into one question. Naming, formatting and small fixes are not decisions.`;
+
+const LIMITS = { title: 80, name: 40, tradeoff: 90, reason: 600 };
+
+const optionSchema = z.object({
+  name: z.string().min(1).max(LIMITS.name),
+  tradeoff: z.string().min(1).max(LIMITS.tradeoff).describe("One line: the main upside and downside"),
+});
+
+const decisionSchema = z.object({
+  title: z.string().min(3).max(LIMITS.title).describe("One question, e.g. 'Live updates for the todo list?'"),
+  topic: z.enum(TOPICS),
+  options: z.array(optionSchema).min(2).max(3),
+  recommend: z.string().max(LIMITS.name).describe("Your pick (letter or name). Never shown to the user"),
+  major: z.boolean().default(true).describe("false for small, easily reversed choices"),
+  keywords: z.array(z.string().max(40)).max(5).optional().describe("Package or tool names, e.g. ['ioredis']"),
+});
+
+type DecisionInput = z.infer<typeof decisionSchema>;
+
+const projectPath = z.string().max(1000).optional().describe("Absolute project folder. Only needed if Forkpoint asks for it");
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 
-export function createServer(store: Store): McpServer {
-  const server = new McpServer({ name: "forkpoint", version: VERSION });
+export interface ServerOptions {
+  /** Fixed project root (tests, `serve --root`). Skips detection. */
+  root?: string;
+}
+
+export function createServer(opts: ServerOptions = {}): McpServer {
+  const server = new McpServer({ name: "forkpoint", version: VERSION }, { instructions: INSTRUCTIONS });
+
+  // MCP roots, cached until the client says they changed. Roots are deprecated in the spec,
+  // so only ask when the client declares the capability.
+  let cachedRoots: string[] | undefined;
+  const roots: RootsSource = {
+    async list() {
+      if (!server.server.getClientCapabilities()?.roots) return undefined;
+      if (cachedRoots) return cachedRoots;
+      const res = await server.server.listRoots(undefined, { timeout: 3000 });
+      cachedRoots = res.roots.map((r) => rootUriToPath(r.uri)).filter((p): p is string => !!p);
+      return cachedRoots;
+    },
+  };
+  server.server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
+    cachedRoots = undefined;
+  });
+
+  const storeFor = async (path: string | undefined): Promise<Store | string> => {
+    if (opts.root && !path) return new Store(opts.root);
+    const found = await detectProject(path, roots);
+    return "error" in found ? found.error : new Store(found.root);
+  };
 
   server.registerTool(
-    "open_decision",
+    "forkpoint_plan",
     {
-      title: "Open a design decision",
+      title: "Plan the decisions for a task",
       description:
-        "Call BEFORE implementing any important design choice (library, database, data model, API style, " +
-        "communication pattern, auth, caching, concurrency, architecture, error handling, infrastructure). " +
-        "Returns a message to show the user. After calling it, show the message, STOP and wait for the " +
-        "user's reply. Do not write code for this part until record_decision has been called.",
+        "Call at the start of a task, after your 5-line system map, with the 2-4 big design decisions (one question each, " +
+        "at most 3 options, one line of tradeoff per option). Forkpoint drops decisions already made and those on topics " +
+        "the user knows well, and returns the block to show. Show it exactly, then wait for the user's reply.",
       inputSchema: {
-        title: z.string().describe("The question, e.g. 'How should clients receive live updates?'"),
-        category: z.enum(CATEGORIES),
-        context: z.string().describe("1-3 sentences: what is being built and what constraints matter"),
-        options: z
+        decisions: z.array(decisionSchema).min(1).max(4),
+        task: z.string().max(120).optional().describe("A few words naming the task"),
+        project_path: projectPath,
+      },
+    },
+    async ({ decisions, task, project_path }) => {
+      const store = await storeFor(project_path);
+      if (typeof store === "string") return text(store);
+      return text(plan(store, decisions, task));
+    },
+  );
+
+  server.registerTool(
+    "forkpoint_decide",
+    {
+      title: "Record answers or raise a new decision",
+      description:
+        "Record the user's answers: id plus the reply as given (a letter like 'B' is enough, 'skip' lets you decide). " +
+        "Copy any reason in their own words and rate it: none, vague, or tradeoff (it names a real tradeoff or constraint). " +
+        "To raise one genuinely new decision mid-build, pass `raise`, show the returned block and wait. " +
+        "Pass `link` to note which files implement a decision.",
+      inputSchema: {
+        answers: z
           .array(
             z.object({
-              name: z.string(),
-              pros: z.array(z.string()).min(1),
-              cons: z.array(z.string()).min(1),
+              id: z.number().int(),
+              answer: z.string().min(1).max(LIMITS.reason),
+              reason: z.string().max(LIMITS.reason).optional(),
+              quality: z.enum(["none", "vague", "tradeoff"]).optional(),
             }),
           )
-          .min(2)
-          .max(4)
-          .describe("2-4 real alternatives with honest tradeoffs"),
-        ai_recommendation: z
-          .string()
-          .optional()
-          .describe("Which option you would pick and why. Hidden from the user until they decide."),
-        keywords: z
-          .array(z.string())
-          .optional()
-          .describe("Package or tool names involved, e.g. ['redis', 'ioredis']"),
+          .max(6)
+          .optional(),
+        raise: decisionSchema.optional(),
+        link: z.object({ id: z.number().int(), files: z.array(z.string().max(300)).min(1).max(20) }).optional(),
+        project_path: projectPath,
+      },
+    },
+    async ({ answers, raise, link, project_path }) => {
+      const store = await storeFor(project_path);
+      if (typeof store === "string") return text(store);
+      const out: string[] = [];
+      if (answers?.length) out.push(recordAnswers(store, answers));
+      if (raise) out.push(plan(store, [raise]));
+      if (link) {
+        if (!store.get(link.id)) out.push(`No decision #${link.id}.`);
+        else {
+          store.linkFiles(link.id, link.files);
+          out.push(`OK linked ${link.files.length} file(s) to #${link.id}.`);
+        }
+      }
+      return text(out.join("\n") || "Nothing to record. Pass answers, raise or link.");
+    },
+  );
+
+  server.registerTool(
+    "forkpoint_check",
+    {
+      title: "Learning loop: checks, scenarios, defence, recap, mode",
+      description:
+        "quiz: log a quick recall check (question, result). scenario: get a consequence scenario, or record the answer " +
+        "(scenario_id, answer, verdict, lesson). defend: viva-style questioning on a decision. recap: save the end-of-session " +
+        "recap (summary, built, review). mode: switch quick | learn | adaptive when the user asks.",
+      inputSchema: {
+        action: z.enum(["quiz", "scenario", "defend", "recap", "mode"]),
+        decision_id: z.number().int().optional(),
+        topic: z.enum(TOPICS).optional(),
+        question: z.string().max(200).optional(),
+        result: z.enum(["correct", "partial", "wrong", "skipped"]).optional(),
+        scenario_id: z.number().int().optional(),
+        answer: z.string().max(2000).optional(),
+        verdict: z.enum(["solid", "partial", "missed"]).optional(),
+        lesson: z.string().max(200).optional(),
+        summary: z.string().max(400).optional(),
+        built: z.array(z.string().max(120)).max(8).optional(),
+        review: z.string().max(200).optional().describe("One thing the user should review"),
+        mode: z.enum(MODES as [Mode, ...Mode[]]).optional(),
+        project_path: projectPath,
       },
     },
     async (args) => {
-      const existing = store.pending();
-      if (existing.length) {
-        return text(
-          `Decision #${existing[0].id} ("${existing[0].title}") is still waiting for the user. ` +
-            `Show it again and wait for their answer before opening a new one.`,
-        );
+      if (args.action === "mode") {
+        if (!args.mode) return text(`Mode is ${readConfig().mode}. Pass mode to change it.`);
+        writeConfig({ mode: args.mode });
+        return text(`OK mode: ${args.mode}. ${MODE_NOTE[args.mode]}`);
       }
-      const d = store.open({
-        title: args.title,
-        category: args.category,
-        context: args.context,
-        options: args.options,
-        aiRecommendation: args.ai_recommendation,
-        keywords: args.keywords ?? [],
-      });
-      return text(presentDecision(d, store.config().level));
-    },
-  );
-
-  server.registerTool(
-    "record_decision",
-    {
-      title: "Record the user's decision",
-      description:
-        "Call after the user answers an open decision. Record their choice and their reason in their own words " +
-        "(do not improve or rewrite their reason). If the user says skip, set skipped=true.",
-      inputSchema: {
-        id: z.number().int(),
-        chosen: z.string().optional().describe("The option or approach the user picked"),
-        reason: z.string().optional().describe("The user's reason, as they wrote it"),
-        skipped: z.boolean().default(false),
-      },
-    },
-    async ({ id, chosen, reason, skipped }) => {
-      const before = store.get(id);
-      if (!before) return text(`No decision with id ${id}. Call list_decisions to see ids.`);
-      if (before.status !== "pending") return text(`Decision #${id} is already ${before.status}.`);
-      if (!skipped && !chosen) return text("Provide `chosen` (or set skipped=true).");
-      const d = store.resolve(id, { chosen, reason, skipped });
-      const resolvedCount = store.all().filter((x) => x.status !== "pending").length;
-      return text(afterDecision(d, resolvedCount));
-    },
-  );
-
-  server.registerTool(
-    "list_decisions",
-    {
-      title: "List project decisions",
-      description: "Show the project's decision journal. Use it to avoid re-asking decisions already made.",
-      inputSchema: {},
-    },
-    async () => {
-      const all = store.all();
-      if (!all.length) return text("No decisions recorded yet.");
-      return text(all.map(summaryLine).join("\n"));
-    },
-  );
-
-  server.registerTool(
-    "defend_decision",
-    {
-      title: "Quiz the user on a decision",
-      description:
-        "Use when the user wants to be quizzed, prepare for a viva or interview, or defend their design. " +
-        "Returns examiner instructions grounded in the user's own recorded reasons.",
-      inputSchema: {
-        id: z.number().int().optional().describe("Decision id. Omit to pick the weakest one."),
-      },
-    },
-    async ({ id }) => {
-      const decided = store.all().filter((d) => d.status !== "pending");
-      if (!decided.length) return text("No decisions recorded yet, so there is nothing to defend.");
-      const target = id !== undefined ? decided.find((d) => d.id === id) : pickWeakest(decided);
-      if (!target) return text(`No resolved decision with id ${id}.`);
-      return text(examinerBrief(target));
-    },
-  );
-
-  server.registerTool(
-    "consequence_scenario",
-    {
-      title: "Play a consequence scenario",
-      description:
-        "Use when the user asks for a scenario, a challenge, or 'what could go wrong', or when record_decision " +
-        "suggests one. Returns a realistic later event that stresses one of the user's recorded decisions, with " +
-        "instructions for playing it out.",
-      inputSchema: {
-        decision_id: z.number().int().optional().describe("Target a specific decision. Omit to pick the best next one."),
-      },
-    },
-    async ({ decision_id }) => {
-      const next = nextScenario(store, decision_id);
-      if (!next) return text("No decisions have been made yet, so there is nothing to stress-test.");
-      if ("lockedUntil" in next) {
-        return text(`Scenarios unlock some time after a decision is made. The next one unlocks at ${next.lockedUntil}.`);
-      }
-      const decision = store.get(next.decisionId)!;
-      return text(scenarioBrief(next, decision));
-    },
-  );
-
-  server.registerTool(
-    "record_scenario_answer",
-    {
-      title: "Record a scenario answer and review",
-      description: "Save the user's answer to a consequence scenario, with your verdict and a one-sentence lesson.",
-      inputSchema: {
-        id: z.number().int(),
-        answer: z.string().describe("The user's answer, in their words"),
-        verdict: z.enum(["solid", "partial", "missed"]),
-        lesson: z.string().describe("One sentence the user should remember"),
-      },
-    },
-    async ({ id, answer, verdict, lesson }) => {
-      if (!store.scenarios().some((s) => s.id === id)) return text(`No scenario with id ${id}.`);
-      const s = store.answerScenario(id, { answer, verdict, lesson });
-      return text(`Scenario #${s.id} recorded as ${verdict}. Lesson saved. The user can review it in the dashboard (forkpoint dashboard).`);
+      const store = await storeFor(args.project_path);
+      if (typeof store === "string") return text(store);
+      return text(check(store, args));
     },
   );
 
   return server;
 }
 
-export async function serve(store: Store): Promise<void> {
-  if (!store.isInitialized()) {
-    console.error(`forkpoint: ${store.root} is not initialized. Run \`forkpoint init\` there first.`);
-    process.exit(1);
+const MODE_NOTE: Record<Mode, string> = {
+  quick: "Only major decisions are asked; no checks.",
+  learn: "Every important decision is asked, with a check after each feature.",
+  adaptive: "Only topics the user is still learning are asked and checked.",
+};
+
+// ---------------------------------------------------------------------------
+
+/** Filter the planned decisions, record the ones not asked, and build the block the user sees. */
+export function plan(store: Store, items: DecisionInput[], task?: string): string {
+  const { mode } = readConfig();
+  const profile = readProfile();
+  const ask: Decision[] = [];
+  const auto: Decision[] = [];
+  const known: Decision[] = [];
+
+  for (const item of items) {
+    const optionNames = item.options.map((o) => o.name);
+    const same = store.findSimilar(item.title, item.topic, optionNames);
+    if (same?.status === "pending") {
+      if (!ask.some((d) => d.id === same.id)) ask.push(same);
+      continue;
+    }
+    if (same) {
+      known.push(same);
+      continue;
+    }
+    const recommendation = pickOption(item);
+    const d = store.open({
+      title: item.title,
+      category: item.topic,
+      context: task,
+      options: item.options.map((o) => ({ name: o.name, tradeoff: o.tradeoff })),
+      aiRecommendation: recommendation,
+      keywords: item.keywords ?? [],
+      major: item.major,
+      source: "ai",
+    });
+    const policy = decisionPolicy(mode, item.topic, item.major, profile);
+    if (policy.ask) ask.push(d);
+    else auto.push(store.resolve(d.id, { chosen: recommendation, skipped: false, by: "auto", reasonQuality: "none" }));
   }
-  const server = createServer(store);
-  await server.connect(new StdioServerTransport());
-}
 
-export function presentDecision(d: Decision, level: "guided" | "challenge"): string {
-  const header = [
-    `Show the user the following decision point exactly, then STOP and wait for their reply.`,
-    `Do not reveal your own recommendation yet. Do not write code for this part yet.`,
-    ``,
-    `---`,
-    `**🔀 Decision #${d.id}: ${d.title}**`,
-    ``,
-    d.context,
-    ``,
-  ];
-  if (level === "challenge") {
-    return [
-      ...header,
-      `Before seeing any options: **what would you do here, and why?** (one or two lines)`,
-      `_Reply "skip" to let the AI decide._`,
-      `---`,
-      ``,
-      `When the user answers, call record_decision with id=${d.id}, chosen=<their approach>, reason=<their words>.`,
-    ].join("\n");
-  }
-  return [
-    ...header,
-    ...d.options.flatMap((o, i) => [
-      `**${String.fromCharCode(65 + i)}. ${o.name}**`,
-      ...o.pros.map((p) => `  + ${p}`),
-      ...o.cons.map((c) => `  − ${c}`),
-      ``,
-    ]),
-    `**Which would you pick, and why?** (one line is enough)`,
-    `_Reply "skip" to let the AI decide._`,
-    `---`,
-    ``,
-    `When the user answers, call record_decision with id=${d.id}, chosen=<their option>, reason=<their words>.`,
-  ].join("\n");
-}
-
-const SCENARIO_EVERY = 3;
-
-function scenarioNudge(resolvedCount: number): string[] {
-  return resolvedCount > 0 && resolvedCount % SCENARIO_EVERY === 0
-    ? [
-        `After finishing this part, offer the user a short consequence scenario (one line, e.g. "Want a quick`,
-        `'what could go wrong' scenario on one of your decisions?"). If they say yes, call consequence_scenario.`,
-      ]
-    : [];
-}
-
-function afterDecision(d: Decision, resolvedCount: number): string {
-  if (d.status === "skipped") {
-    return [
-      `Decision #${d.id} recorded as skipped. Implement your recommended option` +
-        (d.aiRecommendation ? `: ${d.aiRecommendation}` : "") +
-        ".",
-      `Tell the user in one line what you chose and its main tradeoff, so they are not left blind.`,
-      ...scenarioNudge(resolvedCount),
-    ].join("\n");
-  }
-  const lines = [`Decision #${d.id} recorded: ${d.chosen}.`];
-  const matches = d.aiRecommendation ? sameChoice(d.aiRecommendation, d.chosen) : undefined;
-  if (d.aiRecommendation) {
+  const lines: string[] = [];
+  if (ask.length) {
+    lines.push("Show the user exactly this, then wait:", "");
+    for (const d of ask) {
+      lines.push(`🔀 #${d.id} ${d.title}`);
+      d.options.forEach((o, i) => lines.push(`${String.fromCharCode(65 + i)}. ${o.name}: ${tradeoffLine(o)}`));
+      lines.push("");
+    }
     lines.push(
-      matches
-        ? `It matches your recommendation (${d.aiRecommendation}). Confirm briefly and continue.`
-        : `It differs from your recommendation (${d.aiRecommendation}). Implement the USER's choice. ` +
-            `Only if it causes a serious problem (security hole, data loss, cannot work at all), say so once ` +
-            `in plain words and let them decide again. Otherwise just mention the main tradeoff in one line.`,
+      ask.length === 1
+        ? `Reply with a letter (add "because…" if you like)`
+        : `Reply with a letter for each, e.g. "${ask.map((d, i) => `${d.id}${"ABC"[i % 2]}`).join(" ")}" (add "because…" if you like)`,
     );
   }
-  if (d.options.length && !d.options.some((o) => sameChoice(o.name, d.chosen))) {
-    lines.push(`The user chose an approach outside the listed options. Ask a clarifying question if it is unclear.`);
+  if (auto.length) {
+    const why = mode === "quick" ? "minor, quick mode" : "you know this topic well";
+    lines.push(
+      `${ask.length ? "" : "Show the user: "}Decided for you (${why}): ${auto.map((d) => `#${d.id} ${d.chosen}`).join(", ")}. Say "ask me" to decide yourself.`,
+    );
   }
-  if (!d.reason?.trim()) {
-    lines.push(`The user gave no reason. Ask once: "In one line, why this one?" and do not push further.`);
+  if (known.length) {
+    lines.push(`Already decided, reuse: ${known.map((d) => `#${d.id} ${d.title} → ${d.chosen ?? "AI's pick"}`).join("; ")}.`);
   }
-  lines.push(`You may now implement it.`, ...scenarioNudge(resolvedCount));
+  if (ask.length) lines.push(`Then call forkpoint_decide with each id and the reply.`);
+  else lines.push("Nothing to ask. Build it.");
+
+  const topics = checkTopics(mode, [...ask, ...auto].map((d) => d.category), profile);
+  if (topics.length) lines.push(`Checks after the feature: ${topics.join(", ")}.`);
   return lines.join("\n");
 }
 
-function summaryLine(d: Decision): string {
-  const state =
-    d.status === "decided" ? `✅ ${d.chosen}` : d.status === "skipped" ? "⏭ skipped (AI decided)" : "⏳ waiting for user";
-  return `#${d.id} [${d.category}] ${d.title} → ${state}${d.reason ? ` — "${d.reason}"` : ""}`;
+function pickOption(item: Pick<DecisionInput, "options" | "recommend">): string {
+  const i = letterIndex(item.recommend);
+  if (i !== undefined && item.options[i]) return item.options[i].name;
+  return item.options.find((o) => sameChoice(o.name, item.recommend))?.name ?? item.recommend ?? item.options[0].name;
+}
+
+const SKIP = /^\s*(skip|pass|you (choose|decide|pick)|up to you|whatever|any|dunno|idk)\b/i;
+
+function recordAnswers(store: Store, answers: { id: number; answer: string; reason?: string; quality?: "none" | "vague" | "tradeoff" }[]): string {
+  const ok: string[] = [];
+  const notes: string[] = [];
+  for (const a of answers) {
+    const before = store.get(a.id);
+    if (!before) {
+      notes.push(`No decision #${a.id}.`);
+      continue;
+    }
+    // Pending decisions, and ones auto-decided for the user ("ask me"), can be answered.
+    if (before.status !== "pending" && before.by !== "auto") {
+      notes.push(`#${a.id} was already ${before.status === "skipped" ? "skipped" : `decided: ${before.chosen}`}.`);
+      continue;
+    }
+    if (SKIP.test(a.answer)) {
+      store.resolve(a.id, { skipped: true });
+      record(before.category, { kind: "skipped" }, store.project.id);
+      ok.push(`#${a.id} skipped`);
+      notes.push(`#${a.id}: use your pick (${before.aiRecommendation ?? "best option"}) and give its main tradeoff in one line.`);
+      continue;
+    }
+    const { chosen, custom } = resolveAnswer(before, a.answer);
+    // A reply like "B because it's simpler" carries its own reason.
+    const inline = a.answer.match(/\bbecause\b\s*(.+)$/i)?.[1];
+    const reason = a.reason?.trim() || inline?.trim();
+    const d = store.resolve(a.id, { chosen, reason, reasonQuality: a.quality ?? (reason ? undefined : "none"), skipped: false, by: "user" });
+    record(d.category, { kind: "decided", quality: d.reasonQuality ?? "none" }, store.project.id);
+    ok.push(`#${a.id} → ${chosen}`);
+    if (custom) notes.push(`#${a.id} is the user's own approach; ask if anything is unclear.`);
+    else if (d.aiRecommendation && !sameChoice(d.aiRecommendation, chosen)) {
+      notes.push(`#${a.id} differs from your pick: build theirs; flag only a serious risk, once.`);
+    }
+  }
+  const resolvedByUser = store.all().filter((d) => d.status !== "pending" && d.by !== "auto").length;
+  if (ok.length && resolvedByUser % 3 === 0 && readConfig().mode !== "quick") {
+    notes.push("At the next pause, offer a quick 'what could go wrong' scenario (forkpoint_check scenario).");
+  }
+  return [ok.length ? `OK ${ok.join(", ")}.` : "", ...notes].filter(Boolean).join("\n");
+}
+
+interface CheckArgs {
+  action: "quiz" | "scenario" | "defend" | "recap" | "mode";
+  decision_id?: number;
+  topic?: string;
+  question?: string;
+  result?: "correct" | "partial" | "wrong" | "skipped";
+  scenario_id?: number;
+  answer?: string;
+  verdict?: "solid" | "partial" | "missed";
+  lesson?: string;
+  summary?: string;
+  built?: string[];
+  review?: string;
+}
+
+export function check(store: Store, a: CheckArgs): string {
+  switch (a.action) {
+    case "quiz": {
+      if (!a.question || !a.result) return "Pass question and result (correct | partial | wrong | skipped).";
+      const d = a.decision_id !== undefined ? store.get(a.decision_id) : undefined;
+      const topic = d?.category ?? a.topic ?? "other";
+      const c = store.addCheck({ decisionId: d?.id, topic, question: a.question, result: a.result });
+      record(topic, { kind: "check", result: a.result }, store.project.id);
+      return `OK check #${c.id} (${a.result}).`;
+    }
+    case "scenario": {
+      if (a.scenario_id !== undefined && a.answer && a.verdict) {
+        const s = store.scenarios().find((x) => x.id === a.scenario_id);
+        if (!s) return `No scenario #${a.scenario_id}.`;
+        store.answerScenario(s.id, { answer: a.answer, verdict: a.verdict, lesson: a.lesson });
+        const d = store.get(s.decisionId);
+        if (d) record(d.category, { kind: "scenario", verdict: a.verdict }, store.project.id);
+        return `OK scenario #${s.id}: ${a.verdict}.`;
+      }
+      const next = nextScenario(store, a.decision_id);
+      if (!next) return "No decisions yet, so there is nothing to stress-test.";
+      if ("lockedUntil" in next) return `The next scenario unlocks at ${next.lockedUntil}.`;
+      return scenarioBrief(next, store.get(next.decisionId)!);
+    }
+    case "defend": {
+      const resolved = store.all().filter((d) => d.status !== "pending");
+      if (!resolved.length) return "No decisions yet, so there is nothing to defend.";
+      const target = a.decision_id !== undefined ? resolved.find((d) => d.id === a.decision_id) : pickWeakest(resolved);
+      if (!target) return `No resolved decision #${a.decision_id}.`;
+      return examinerBrief(target);
+    }
+    case "recap": {
+      if (!a.summary) return "Pass summary (and built, review).";
+      const since = store.recaps().at(-1)?.at ?? "";
+      const decisionIds = store
+        .all()
+        .filter((d) => d.status !== "pending" && (d.decidedAt ?? "") > since)
+        .map((d) => d.id);
+      const r = store.addRecap({ summary: a.summary, built: a.built ?? [], decisionIds, review: a.review ?? "" });
+      return `OK recap #${r.id} saved.`;
+    }
+    default:
+      return "Unknown action.";
+  }
 }
 
 function pickWeakest(decisions: Decision[]): Decision {
   const score = (d: Decision) =>
-    d.status === "skipped" ? 0 : !d.reason?.trim() ? 1 : d.reason.trim().split(/\s+/).length < 6 ? 2 : 3;
+    d.status === "skipped" ? 0 : d.by === "auto" ? 1 : d.reasonQuality === "none" ? 2 : d.reasonQuality === "vague" ? 3 : 4;
   return [...decisions].sort((a, b) => score(a) - score(b) || b.id - a.id)[0];
 }
 
 function examinerBrief(d: Decision): string {
-  const rejected = d.options.filter((o) => !sameChoice(o.name, d.chosen));
+  const rejected = d.options.filter((o) => !sameChoice(o.name, d.chosen ?? d.aiRecommendation));
+  const who =
+    d.status === "skipped" || d.by === "auto"
+      ? `The AI chose ${d.chosen ?? d.aiRecommendation}; start with "Your project uses this. Why does it fit?"`
+      : `They chose ${d.chosen}. Their reason: "${d.reason ?? "none"}"`;
   return [
-    `Act as a strict but fair examiner (viva / technical interview). Ask ONE question at a time and wait for`,
-    `the user's answer. Do not give the answer before they try. After each answer: say what was right, what`,
-    `was missing, and a short model answer. Ask 3 questions in total, then give a score out of 10 and the`,
-    `single thing to study next.`,
-    ``,
-    `Decision #${d.id}: ${d.title} (${d.category})`,
-    `Context: ${d.context}`,
-    d.status === "skipped"
-      ? `The user SKIPPED this decision; the AI chose. Start with: "Your project uses X here. Explain why it fits."`
-      : `They chose: ${d.chosen}\nTheir reason: "${d.reason ?? "(none given)"}"`,
-    `Alternatives they did not choose: ${rejected.map((o) => o.name).join(", ") || "none listed"}`,
-    `Tradeoffs on record:`,
-    ...d.options.map((o) => `- ${o.name}: + ${o.pros.join("; ")} | − ${o.cons.join("; ")}`),
-    ``,
-    `Question plan:`,
-    `1. Why not ${rejected[0]?.name ?? "a different approach"}? (tests the tradeoff)`,
-    `2. A realistic scenario that stresses their choice (10x users, a failure, a cost spike). What breaks first and how do they fix it?`,
-    `3. A new feature request that this decision affects. What has to change?`,
+    `Examine the user like a fair viva examiner: one question at a time, wait for each answer, then say what was right, what was missing, and a short model answer. 3 questions, then a score out of 10 and one thing to study.`,
+    `#${d.id} ${d.title} (${d.category}). ${who}`,
+    `Options: ${d.options.map((o) => `${o.name} (${tradeoffLine(o)})`).join("; ")}`,
+    `Ask: 1) Why not ${rejected[0]?.name ?? "another approach"}? 2) A scenario that stresses it (10x users, a failure, a cost spike). 3) A new feature that this decision affects.`,
   ].join("\n");
+}
+
+export async function serve(opts: ServerOptions = {}): Promise<void> {
+  const server = createServer(opts);
+  await server.connect(new StdioServerTransport());
 }

@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import Module, { createRequire } from "node:module";
 import { addedDependencies, parseDependencies } from "../dist/deps.js";
 import { Store } from "../dist/store.js";
@@ -21,9 +20,9 @@ test("parseDependencies understands common manifests", () => {
 });
 
 /** A tiny fake of the VS Code API: enough to activate the extension and drive its flows. */
-function fakeVscode(root, answers) {
-  const calls = { warnings: [], infos: [], commands: [], watchers: [] };
-  const inputs = [...answers.inputs];
+function fakeVscode(root, answers, editor = {}) {
+  const calls = { warnings: [], infos: [], commands: [], watchers: [], mcp: [], cursor: [] };
+  const inputs = [...(answers.inputs ?? [])];
   const emitter = () => {
     const listeners = [];
     return { event: (fn) => listeners.push(fn), fire: (v) => listeners.forEach((l) => l(v)) };
@@ -34,13 +33,17 @@ function fakeVscode(root, answers) {
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     MarkdownString: class { constructor(v) { this.value = v; } },
     TreeItem: class { constructor(label) { this.label = label; } },
-    EventEmitter: class { constructor() { const e = emitter(); this.event = e.event; this.fire = e.fire; } },
+    EventEmitter: class { constructor() { const e = emitter(); this.event = e.event; this.fire = e.fire; } dispose() {} },
+    RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
+    McpStdioServerDefinition: class { constructor(label, command, args, env, version) { Object.assign(this, { label, command, args, env, version }); } },
     Uri: { file: (p) => ({ fsPath: p, toString: () => p }), parse: (s) => ({ toString: () => s }) },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: root } }],
       findFiles: async () => [{ fsPath: join(root, "package.json") }],
       getConfiguration: () => ({ get: (_k, d) => d }),
       asRelativePath: (u) => u.fsPath.slice(root.length + 1),
+      onDidChangeConfiguration: () => ({ dispose() {} }),
+      onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
       createFileSystemWatcher: (glob) => {
         const w = { glob, change: [], create: [], onDidChange: (fn) => w.change.push(fn), onDidCreate: (fn) => w.create.push(fn), dispose() {} };
         calls.watchers.push(w);
@@ -50,10 +53,9 @@ function fakeVscode(root, answers) {
     window: {
       createStatusBarItem: () => ({ show() {}, dispose() {} }),
       registerTreeDataProvider: (_id, tree) => { calls.tree = tree; return { dispose() {} }; },
-      showWarningMessage: async (msg, ...items) => { calls.warnings.push(msg); return answers.warningPick; },
+      showWarningMessage: async (msg) => { calls.warnings.push(msg); return answers.warningPick; },
       showInformationMessage: async (msg) => { calls.infos.push(msg); return undefined; },
       showInputBox: async () => inputs.shift(),
-      createTerminal: () => ({ show() {}, sendText() {} }),
     },
     commands: {
       executeCommand: async (...args) => { calls.commands.push(args); },
@@ -61,6 +63,12 @@ function fakeVscode(root, answers) {
     },
     env: { clipboard: { writeText: async () => {} }, openExternal: async () => true },
   };
+  if (editor.lm !== false) {
+    vscode.lm = { registerMcpServerDefinitionProvider: (id, provider) => { calls.mcp.push({ id, provider }); return { dispose() {} }; } };
+  }
+  if (editor.cursor) {
+    vscode.cursor = { mcp: { registerServer: (config) => calls.cursor.push(config), unregisterServer: (name) => calls.cursor.push({ removed: name }) } };
+  }
   return { vscode, calls };
 }
 
@@ -79,10 +87,26 @@ function loadExtension(vscode) {
   }
 }
 
-test("extension flags a new dependency and records the user's reason", async () => {
-  if (!existsSync("extension/dist/extension.js")) return; // built by `npm run build` in extension/
-  const root = mkdtempSync(join(tmpdir(), "forkpoint-ext-"));
-  spawnSync("node", [resolve("dist/cli.js"), "init", "--root", root, "--tools", "claude"]);
+function sandbox() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "forkpoint-ext-home-")));
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.FORKPOINT_HOME = join(home, ".forkpoint");
+  delete process.env.COPILOT_HOME;
+  return home;
+}
+
+const context = () => {
+  const state = new Map();
+  const memento = { get: (k, d) => (state.has(k) ? state.get(k) : d), update: async (k, v) => void state.set(k, v) };
+  return { subscriptions: [], workspaceState: memento, globalState: memento, asAbsolutePath: (p) => resolve("extension", p) };
+};
+
+const built = existsSync("extension/dist/extension.js"); // built by `npm run build` in extension/
+
+test("extension flags a new dependency and records the user's reason in the home journal", { skip: !built }, async () => {
+  sandbox();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "forkpoint-ext-")));
   const pkg = join(root, "package.json");
   writeFileSync(pkg, JSON.stringify({ dependencies: { express: "^5" } }));
 
@@ -91,11 +115,14 @@ test("extension flags a new dependency and records the user's reason", async () 
     inputs: ["session storage", "postgres table, memcached", "Sessions are read on every request, so they need an in-memory store"],
   });
   const ext = loadExtension(vscode);
-  await ext.activate({ subscriptions: [], workspaceState: { get: (_k, d) => d, update: async () => {} } });
+  await ext.activate(context());
+  const store = new Store(root);
+  assert.ok(calls.watchers.some((w) => w.glob.base?.fsPath === store.dir), "the journal in ~/.forkpoint is watched");
+  assert.ok(calls.commands.some((c) => c[0] === "workbench.action.openWalkthrough"), "the walkthrough opens on first run");
 
   // The AI adds ioredis; express was already there and must not be flagged.
   writeFileSync(pkg, JSON.stringify({ dependencies: { express: "^5", ioredis: "^5" } }));
-  const manifestWatcher = calls.watchers.find((w) => w.glob.includes("package.json"));
+  const manifestWatcher = calls.watchers.find((w) => typeof w.glob === "string" && w.glob.includes("package.json"));
   manifestWatcher.change.forEach((fn) => fn({ fsPath: pkg }));
   await new Promise((r) => setTimeout(r, 1800));
 
@@ -103,13 +130,52 @@ test("extension flags a new dependency and records the user's reason", async () 
   assert.match(calls.warnings[0], /"ioredis"/);
   assert.doesNotMatch(calls.warnings[0], /express/);
 
-  const store = new Store(root);
   const [d] = store.all();
   assert.equal(d.chosen, "ioredis");
   assert.equal(d.source, "editor");
   assert.match(d.reason, /in-memory store/);
   assert.deepEqual(d.options.map((o) => o.name), ["ioredis", "postgres table", "memcached"]);
   assert.ok(store.covers("ioredis"));
+  assert.ok(!existsSync(join(root, ".forkpoint")), "nothing is written into the project");
   assert.equal(calls.tree.getChildren().length, 1);
   ext.deactivate();
+});
+
+test("extension registers the MCP server in VS Code with the editor's runtime, unless setup already did", { skip: !built }, async () => {
+  const home = sandbox();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "forkpoint-ext-")));
+  let { vscode, calls } = fakeVscode(root, {});
+  await loadExtension(vscode).activate(context());
+  assert.equal(calls.mcp.length, 1);
+  assert.equal(calls.mcp[0].id, "forkpoint.mcp");
+  const [def] = await calls.mcp[0].provider.provideMcpServerDefinitions();
+  assert.equal(def.command, process.execPath);
+  assert.deepEqual(def.args, [resolve("extension/dist/forkpoint.js"), "serve"]);
+  assert.equal(def.env.ELECTRON_RUN_AS_NODE, "1");
+  assert.equal(def.cwd.fsPath, root);
+  const pkg = JSON.parse(readFileSync("extension/package.json", "utf8"));
+  assert.deepEqual(pkg.contributes.mcpServerDefinitionProviders.map((p) => p.id), ["forkpoint.mcp"]);
+  assert.equal(pkg.engines.vscode, "^1.101.0");
+  assert.equal(pkg.contributes.walkthroughs[0].steps.length, 3);
+
+  // Registered globally by `forkpoint setup`: the provider offers nothing, so the server is not listed twice.
+  mkdirSync(join(home, ".copilot"));
+  writeFileSync(join(home, ".copilot", "mcp-config.json"), JSON.stringify({ mcpServers: { forkpoint: { command: "node" } } }));
+  assert.deepEqual(await calls.mcp[0].provider.provideMcpServerDefinitions(), []);
+
+  // Cursor: its own API, and a global ~/.cursor/mcp.json entry wins.
+  ({ vscode, calls } = fakeVscode(root, {}, { lm: false, cursor: true }));
+  const ctx = context();
+  await loadExtension(vscode).activate(ctx);
+  assert.equal(calls.cursor[0].name, "forkpoint");
+  assert.deepEqual(calls.cursor[0].server.args, [resolve("extension/dist/forkpoint.js"), "serve"]);
+  assert.equal(calls.cursor[0].server.env.ELECTRON_RUN_AS_NODE, "1");
+  ctx.subscriptions.forEach((s) => s.dispose?.());
+  assert.deepEqual(calls.cursor.at(-1), { removed: "forkpoint" });
+
+  mkdirSync(join(home, ".cursor"));
+  writeFileSync(join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { forkpoint: { command: "node" } } }));
+  ({ vscode, calls } = fakeVscode(root, {}, { lm: false, cursor: true }));
+  await loadExtension(vscode).activate(context());
+  assert.equal(calls.cursor.length, 0);
 });

@@ -2,40 +2,47 @@
 
 **You make the design decisions. The AI writes the code.**
 
-This extension is the editor side of [Forkpoint](https://github.com/Maheesh09/forkpoint). It works
-alongside the Forkpoint MCP server that your AI assistant (Copilot, Claude Code, Cursor) already uses.
-
-## What it does
-
-- **Catches decisions the AI skipped.** When a new dependency or Docker Compose service appears in
-  `package.json`, `requirements.txt`, `pyproject.toml`, `*.csproj`, `go.mod`, `Cargo.toml` or a
-  compose file, and no decision covers it, it asks *"Why this one?"*. You can record your reason in
-  three short questions, ask your AI to open a proper decision, or ignore it.
-- **Decision list in the Explorer.** Every decision with its status: ✅ you can defend it,
-  ⚠️ weak reason, ❌ the AI decided, 🕐 waiting for you. Click one to open its decision record.
-- **Status bar score.** How defensible your project is, and a warning when a decision is waiting.
-- **Dashboard inside the editor.** Journal, defensibility score, consequence scenarios and practice
-  questions.
+This extension connects [Forkpoint](https://github.com/Maheesh09/forkpoint) to your editor's AI chat
+(GitHub Copilot in VS Code, or Cursor's agent). At the important design forks, the AI shows you short
+options and you reply with a letter. It asks less as you learn.
 
 ## Setup
 
-1. Install the Forkpoint CLI and run `forkpoint init` in your project (see the main README).
-2. Install this extension from the `.vsix` file: **Extensions** view → `···` → **Install from VSIX...**
-3. Reload the window.
+Install the extension. That's it.
+
+- It registers the Forkpoint MCP server for the editor's AI by itself, running it on the editor's own
+  runtime, so you need no CLI and no Node.js.
+- Nothing is written into your project. Decisions live in `~/.forkpoint`.
+- If you already ran `forkpoint setup`, the extension sees it and doesn't register the server twice.
+- A short walkthrough opens on first run: check the connection, pick a mode, try a sample decision.
+
+Requires VS Code 1.101 or newer, or a current Cursor.
+
+## What else it does
+
+- **Catches decisions the AI skipped.** When a new dependency or Docker Compose service appears in
+  `package.json`, `requirements.txt`, `pyproject.toml`, `*.csproj`, `go.mod`, `Cargo.toml` or a
+  compose file, and no decision covers it, it asks *"Why this one?"*.
+- **Decision list in the Explorer**, a **status bar score**, and the **dashboard inside the editor**:
+  skill profile, recaps, spaced review, scenarios and a viva pack export.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
+| Forkpoint: Get Started | Opens the walkthrough |
+| Forkpoint: Check AI Connection | Shows how the server is connected |
+| Forkpoint: Set Mode | quick, learn or adaptive |
 | Forkpoint: Open Dashboard | Opens the dashboard in the editor |
 | Forkpoint: Record a Decision | Records a decision you made yourself |
 | Forkpoint: New Consequence Scenario | Stress-tests one of your past decisions |
-| Forkpoint: Set Up in This Workspace | Runs `forkpoint init` in a terminal |
+| Forkpoint: Export DECISIONS.md | Writes your decisions into the project |
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
+| `forkpoint.registerMcpServer` | `true` | Register the MCP server for this editor's AI chat |
 | `forkpoint.watchDependencies` | `true` | Ask why when a dependency is added without a decision |
 | `forkpoint.dashboardInEditor` | `true` | Open the dashboard in Simple Browser instead of your browser |
 | `forkpoint.dashboardPort` | `4777` | Local dashboard port (the next free port is used if busy) |
