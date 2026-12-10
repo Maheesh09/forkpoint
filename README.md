@@ -17,13 +17,15 @@ Works with **Claude Code**, **Cursor** and **GitHub Copilot (VS Code agent mode)
 Forkpoint is not on npm yet. Install it from GitHub once (recommended, especially on Windows):
 
 ```bash
-npm install -g github:Maheesh09/forkpoint
+npm install -g https://github.com/Maheesh09/forkpoint/tarball/main
 
 # then, inside the project you are building
 forkpoint init
 ```
 
-Or run it without installing: `npx -y github:Maheesh09/forkpoint init`.
+Use the tarball URL above, not `github:Maheesh09/forkpoint`: npm has a bug with global installs from git URLs.
+
+To update later, run the same install command again.
 
 Restart your AI tool, then build as usual. When the AI hits a real design choice you'll see:
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CURSOR_RULE, upsertBlock } from "./rules.js";
 import { Store } from "./store.js";
@@ -10,9 +10,17 @@ export const ALL_TOOLS = ["claude", "cursor", "copilot"];
  * where editors cannot spawn `.cmd` shims directly.
  */
 export function launchCommand() {
-    const script = resolve(process.argv[1] ?? "");
+    const script = realpath(resolve(process.argv[1] ?? ""));
     const viaNpx = /[\\/]_npx[\\/]/.test(script);
     return viaNpx ? { command: "npx", args: ["-y", PACKAGE_SPEC] } : { command: "node", args: [script] };
+}
+function realpath(p) {
+    try {
+        return realpathSync(p);
+    }
+    catch {
+        return p;
+    }
 }
 export function init(opts) {
     const root = resolve(opts.root);
