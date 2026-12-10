@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { FORKPOINT_DIR, Store } from "./store.js";
+import { isUnsafeProjectDir } from "./home.js";
+import { Store } from "./store.js";
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 /** Package-manager commands that add dependencies; group 1 captures the arguments. */
 const INSTALLERS = [
@@ -14,17 +13,6 @@ const INSTALLERS = [
     { pattern: /^composer\s+require\s+(.+)$/ },
     { pattern: /^gem\s+install\s+(.+)$/ },
 ];
-export function findRoot(start) {
-    let dir = resolve(start);
-    for (;;) {
-        if (existsSync(join(dir, FORKPOINT_DIR, "config.json")))
-            return dir;
-        const parent = dirname(dir);
-        if (parent === dir)
-            return undefined;
-        dir = parent;
-    }
-}
 /** Extract dependency names from a shell command, e.g. "npm i -D zod@3 express" → ["zod", "express"]. */
 export function installedPackages(command) {
     const names = [];
@@ -77,7 +65,7 @@ export function evaluate(input, store) {
         return {
             block: true,
             message: `Forkpoint: decision #${d.id} ("${d.title}") is waiting for the user's choice. ` +
-                `Show it to the user and wait for their reply, then call record_decision before changing code.`,
+                `Show it to the user and wait for their reply, then call forkpoint_decide before changing code.`,
         };
     }
     if (tool === "Bash") {
@@ -87,7 +75,7 @@ export function evaluate(input, store) {
             return {
                 block: true,
                 message: `Forkpoint: adding ${uncovered.map((p) => `"${p}"`).join(", ")} is a design decision that has not been made yet. ` +
-                    `Call open_decision with real alternatives (put the package names in keywords), wait for the user, ` +
+                    `Raise it with forkpoint_decide (raise, with the package names in keywords), wait for the user, ` +
                     `record their choice, then run the install again.`,
             };
         }
@@ -103,10 +91,14 @@ export async function runHook() {
     catch {
         return; // never break the user's session because of bad input
     }
-    const root = findRoot(input.cwd ?? process.cwd());
-    if (!root)
+    const cwd = input.cwd ?? process.cwd();
+    if (isUnsafeProjectDir(cwd))
         return;
-    const result = evaluate(input, new Store(root));
+    const store = new Store(cwd);
+    // Only projects that already use Forkpoint are guarded, so the hook never surprises anyone.
+    if (!store.exists())
+        return;
+    const result = evaluate(input, store);
     if (result.block) {
         process.stderr.write(result.message + "\n");
         process.exit(2); // exit code 2 tells Claude Code to block the tool call and show stderr to the model

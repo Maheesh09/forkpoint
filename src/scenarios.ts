@@ -1,4 +1,5 @@
-import { Decision, Scenario, sameChoice, Store } from "./store.js";
+import { readConfig } from "./home.js";
+import { Decision, optionCons, Scenario, sameChoice, Store } from "./store.js";
 
 /**
  * Consequence scenarios: realistic "later" events that stress a decision the user made,
@@ -76,8 +77,9 @@ export function buildScenario(d: Decision, previousCount: number): Pick<Scenario
   const t = templates[previousCount % templates.length];
   const choice = effectiveChoice(d);
   const chosenOption = d.options.find((o) => sameChoice(o.name, choice));
-  const knownCost = chosenOption?.cons.length ? ` When you chose it, the known cost was: ${chosenOption.cons.join("; ")}.` : "";
-  const who = d.status === "skipped" ? "The AI chose" : "You chose";
+  const cons = chosenOption ? optionCons(chosenOption) : [];
+  const knownCost = cons.length ? ` When you chose it, the known cost was: ${cons.join("; ")}.` : "";
+  const who = d.status === "skipped" || d.by === "auto" ? "The AI chose" : "You chose";
   return {
     decisionId: d.id,
     title: `${t.title}: ${d.title}`,
@@ -99,7 +101,7 @@ export function nextScenario(store: Store, decisionId?: number): Scenario | { lo
   const open = store.scenarios().filter((s) => s.status === "open" && (decisionId === undefined || s.decisionId === decisionId));
   if (open.length) return open[0];
 
-  const delay = store.config().scenarioDelayHours ?? 0;
+  const delay = readConfig().scenarioDelayHours ?? 0;
   const resolved = store.all().filter((d) => d.status !== "pending" && (decisionId === undefined || d.id === decisionId));
   if (!resolved.length) return undefined;
   const unlocked = resolved.filter((d) => isUnlocked(d, delay));
@@ -118,27 +120,19 @@ export function nextScenario(store: Store, decisionId?: number): Scenario | { lo
   return store.addScenario(buildScenario(target, counts.get(target.id) ?? 0));
 }
 
+/** Compact instructions for the AI to play a scenario. Kept short: it is sent through the model. */
 export function scenarioBrief(s: Scenario, d: Decision): string {
   const others = d.options.filter((o) => !sameChoice(o.name, effectiveChoice(d))).map((o) => o.name);
   return [
-    `Play out this consequence scenario with the user. Show the scenario below, then STOP and wait for their`,
-    `answer. Do not hint at the answer first. When they answer:`,
-    `1. Say what they got right and what they missed, in plain words, grounded in THIS project's code where you can.`,
-    `2. Explain what really breaks first and the realistic fix, and whether one of the other options would have`,
-    `   avoided it (${others.join(", ") || "none listed"}).`,
-    `3. Call record_scenario_answer with id=${s.id}, the user's answer in their words, a verdict`,
-    `   (solid | partial | missed) and a one-sentence lesson.`,
-    `4. If the user now wants to change the decision, offer to open a new decision for it.`,
+    `Show this, then wait for the user's answer (no hints):`,
     ``,
-    `---`,
-    `**⚡ Scenario #${s.id}: ${s.title}**`,
+    `⚡ ${s.title}`,
+    s.story.replace(/\*\*/g, ""),
+    `${s.question}`,
     ``,
-    s.story,
-    ``,
-    `**${s.question}**`,
-    `---`,
-    ``,
-    `Decision context: ${d.context}`,
-    d.reason ? `The user's original reason: "${d.reason}"` : `The user gave no reason${d.status === "skipped" ? " (they skipped this decision)" : ""}.`,
+    `Then: say what they got right and missed, what really breaks first and the fix` +
+      (others.length ? `, and whether ${others.join(" or ")} would have avoided it` : "") +
+      `. Record with forkpoint_check action=scenario scenario_id=${s.id} answer verdict(solid|partial|missed) lesson(one sentence).`,
+    d.reason ? `Their original reason: "${d.reason}"` : `They gave no reason${d.status === "skipped" ? " (skipped)" : ""}.`,
   ].join("\n");
 }
