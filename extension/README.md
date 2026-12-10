@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/Maheesh09/forkpoint/main/assets/logo-512.png" width="80" alt="Forkpoint logo">
+
 # Forkpoint for VS Code and Cursor
 
 **You make the design decisions. The AI writes the code.**
