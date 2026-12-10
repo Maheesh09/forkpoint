@@ -4,8 +4,7 @@
   "description": "You make the design decisions, the AI writes the code. Decision points for Claude Code, Cursor and Copilot via MCP.",
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "prepare": "tsc"
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "keywords": [
     "mcp",
