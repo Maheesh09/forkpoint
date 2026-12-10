@@ -30,6 +30,11 @@ export function launchCommand(script = process.argv[1] ?? ""): Launch {
   return viaNpx ? { command: "npx", args: ["-y", PACKAGE_SPEC] } : { command: process.execPath, args: [real] };
 }
 
+/** How the user typed this CLI, for hints: `npx forkpoint-mcp` when run through npx, else `forkpoint`. */
+export function cliCommand(script = process.argv[1] ?? ""): string {
+  return launchCommand(script).command === "npx" ? `npx ${PACKAGE_SPEC}` : "forkpoint";
+}
+
 function realpath(p: string): string {
   try {
     return realpathSync(p);

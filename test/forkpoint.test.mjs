@@ -14,7 +14,7 @@ import { identifyProject, normalizeRemote, isUnsafeProjectDir, writeConfig, read
 import { detectProject } from "../dist/detect.js";
 import { readProfile, record, decisionPolicy, STRONG_AT } from "../dist/profile.js";
 import { stats } from "../dist/insights.js";
-import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc, vscodeUserDirs, winQuote } from "../dist/setup.js";
+import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc, vscodeUserDirs, winQuote, launchCommand, cliCommand } from "../dist/setup.js";
 import { doctor } from "../dist/doctor.js";
 import { INSTRUCTIONS } from "../dist/server.js";
 
@@ -184,6 +184,12 @@ test("setup registers at user level for each detected tool, and remove undoes it
 
   setup({ launch, run: fakeClaude, only: ["vscode"] });
   assert.ok(JSON.parse(readFileSync(join(vscodeDir, "mcp.json"), "utf8")).servers.forkpoint);
+  // Run through npx, tools start `npx -y forkpoint-mcp serve` and hints say `npx forkpoint-mcp`.
+  const viaNpx = join(tmp(), "_npx", "abc", "node_modules", "forkpoint-mcp", "dist", "cli.js");
+  assert.deepEqual(launchCommand(viaNpx), { command: "npx", args: ["-y", "forkpoint-mcp"] });
+  assert.equal(cliCommand(viaNpx), "npx forkpoint-mcp");
+  assert.equal(cliCommand(CLI), "forkpoint");
+  assert.equal(JSON.parse(readFileSync("package.json", "utf8")).bin.forkpoint, "dist/cli.js");
   // Windows command line for the `claude` shim: one quoted string, no args array (avoids Node's DEP0190).
   assert.equal(["claude", "mcp", "add", "--", "C:\\Program Files\\nodejs\\node.exe", 'a"b'].map(winQuote).join(" "), 'claude mcp add -- "C:\\Program Files\\nodejs\\node.exe" "a""b"');
   assert.deepEqual(JSON.parse(stripJsonc('{ // c\n "a": "http://x", /* b */ "b": [1,], }')), { a: "http://x", b: [1] });

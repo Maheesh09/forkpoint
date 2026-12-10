@@ -27,7 +27,13 @@ itself, using the editor's own runtime. No CLI and no Node.js needed.
 **Claude Code (or any tool), once per computer:**
 
 ```bash
-npm install -g https://github.com/Maheesh09/forkpoint/tarball/main
+npx forkpoint-mcp setup
+```
+
+Or install it once and use the `forkpoint` command:
+
+```bash
+npm install -g forkpoint-mcp
 forkpoint setup
 ```
 
@@ -35,8 +41,9 @@ forkpoint setup
 Copilot). **Nothing is written into your projects.** Restart your AI tools and build as usual.
 Check everything with `forkpoint doctor` inside a project.
 
-> Use the tarball URL, not `github:Maheesh09/forkpoint`: npm has a bug with global installs from git URLs.
-> Once Forkpoint is on npm, `npx forkpoint setup` is all you need.
+> The npm package is `forkpoint-mcp` (the name `forkpoint` belongs to another package). The command it
+> installs is `forkpoint`. To try unreleased changes, install from GitHub with
+> `npm install -g https://github.com/Maheesh09/forkpoint/tarball/main`.
 
 ## How a session goes
 

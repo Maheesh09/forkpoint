@@ -1,4 +1,4 @@
-export const VERSION = "0.3.1";
+export const VERSION = "0.3.2";
 
-/** What `npx` should fetch. Switch to "forkpoint" once the package is published on npm. */
-export const PACKAGE_SPEC = "github:Maheesh09/forkpoint";
+/** What `npx` should fetch. The npm package name ("forkpoint" was taken); the command it installs is still `forkpoint`. */
+export const PACKAGE_SPEC = "forkpoint-mcp";

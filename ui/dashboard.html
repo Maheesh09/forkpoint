@@ -418,7 +418,7 @@ function render() {
   if (!state) {
     app.innerHTML = `<div class="empty">${FORK_ICON}<h1>Your first fork is ahead</h1>
       <p>Ask your AI assistant to build something. When it reaches a real design choice, it stops and shows you a few options. You pick one with a letter and say why. Each choice shows up here.</p>
-      <p class="note">Not connected yet? Run <span class="mono">forkpoint setup</span>, or install the VS Code / Cursor extension.</p></div>`;
+      <p class="note">Not connected yet? Run <span class="mono">npx forkpoint-mcp setup</span>, or install the VS Code / Cursor extension.</p></div>`;
     return;
   }
   const views = { overview, decisions, review: reviewView, scenarios, recaps: recapsView };

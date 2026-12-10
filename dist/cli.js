@@ -9,7 +9,7 @@ import { forkpointHome, isUnsafeProjectDir, listProjects, MODES, readConfig, wri
 import { runHook } from "./hook.js";
 import { nextScenario } from "./scenarios.js";
 import { serve } from "./server.js";
-import { cleanLegacy, remove, setup, TARGETS } from "./setup.js";
+import { cleanLegacy, cliCommand, remove, setup, TARGETS } from "./setup.js";
 import { archiveLegacyFolder, Store } from "./store.js";
 import { VERSION } from "./version.js";
 const HELP = `forkpoint ${VERSION}: you make the design decisions, the AI writes the code.
@@ -80,7 +80,7 @@ async function main() {
             console.log(`Setting up Forkpoint ${VERSION}\n`);
             const ok = printSteps(setup({ only, strict: args.includes("--strict"), vscodeProfile: args.includes("--vscode-profile") }));
             console.log(`\nRestart your AI tools (or start a new chat) so they load the "forkpoint" server. Then build as usual.` +
-                `\nRun \`forkpoint doctor\` inside a project to check everything.`);
+                `\nRun \`${cliCommand()} doctor\` inside a project to check everything.`);
             if (!ok)
                 process.exitCode = 1;
             return;
@@ -179,7 +179,7 @@ async function main() {
             return runHook();
         case "init":
         case "level":
-            fail(`\`${command}\` was removed in 0.3. Run \`forkpoint setup\` once per computer instead: nothing is written into projects any more` +
+            fail(`\`${command}\` was removed in 0.3. Run \`${cliCommand()} setup\` once per computer instead: nothing is written into projects any more` +
                 (command === "level" ? ", and `forkpoint mode` replaces levels." : "."));
         case "--version":
         case "-v":

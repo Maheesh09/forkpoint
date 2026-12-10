@@ -2,12 +2,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { existsSync } from "node:fs";
 import { editorRegistrations, forkpointHome, isUnsafeProjectDir, readConfig } from "./home.js";
-import { detect, launchCommand, legacyFiles, claudeCli } from "./setup.js";
+import { cliCommand, detect, launchCommand, legacyFiles, claudeCli } from "./setup.js";
 import { legacyFolder, Store } from "./store.js";
 import { VERSION } from "./version.js";
 const MIN_NODE = 20;
 /** Check everything a user would otherwise debug by hand, and explain problems in plain words. */
 export async function doctor(cwd = process.cwd(), opts = {}) {
+    const cli = cliCommand();
     const out = [];
     const major = Number(process.versions.node.split(".")[0]);
     out.push(major >= MIN_NODE
@@ -33,17 +34,17 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
             out.push({
                 ok: "warn",
                 title: `${label(t.target)}: found, but Forkpoint is not registered`,
-                detail: t.note && t.target === "claude" ? `Run \`forkpoint setup\` (${t.note}).` : "Run `forkpoint setup`.",
+                detail: t.note && t.target === "claude" ? `Run \`${cli} setup\` (${t.note}).` : `Run \`${cli} setup\`.`,
             });
         }
     }
     const copilot = tools.find((t) => t.target === "copilot");
     const vscode = tools.find((t) => t.target === "vscode");
     if (copilot?.registered && vscode?.registered) {
-        out.push({ ok: "warn", title: "VS Code has Forkpoint registered twice", detail: "Both the Copilot config and the VS Code profile list it. Run `forkpoint remove`, then `forkpoint setup` without --vscode-profile." });
+        out.push({ ok: "warn", title: "VS Code has Forkpoint registered twice", detail: "Both the Copilot config and the VS Code profile list it. Run `" + cli + " remove`, then `" + cli + " setup` without --vscode-profile." });
     }
     if (!registered.length && !viaExtension.length) {
-        out.push({ ok: false, title: "Forkpoint is not registered in any AI tool", detail: "Run `forkpoint setup`. VS Code and Cursor users can install the extension instead." });
+        out.push({ ok: false, title: "Forkpoint is not registered in any AI tool", detail: `Run \`${cli} setup\`. VS Code and Cursor users can install the extension instead.` });
     }
     if (!opts.skipServer)
         out.push(await serverStarts(opts.launch ?? launchCommand()));
@@ -67,7 +68,7 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
                 ok: "warn",
                 title: "Files from Forkpoint 0.2 are still in this project",
                 detail: [legacy, ...leftovers.map((l) => l.file)].filter(Boolean).join(", ") +
-                    ". The journal is already imported into your home folder. Run `forkpoint doctor --fix` to remove Forkpoint's " +
+                    `. The journal is already imported into your home folder. Run \`${cli} doctor --fix\` to remove Forkpoint's ` +
                     "entries from these files (your own content stays) and move .forkpoint/ out of the project (a backup is kept).",
             });
         }
@@ -76,7 +77,7 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
 }
 async function serverStarts(launch) {
     if (launch.command !== "npx" && !existsSync(launch.command)) {
-        return { ok: false, title: "The server command does not exist", detail: `${launch.command} was not found. Run \`forkpoint setup\` again.` };
+        return { ok: false, title: "The server command does not exist", detail: `${launch.command} was not found. Run \`${cliCommand()} setup\` again.` };
     }
     const client = new Client({ name: "forkpoint-doctor", version: VERSION });
     const timer = new Promise((_, reject) => setTimeout(() => reject(new Error("timed out after 20 s")), 20_000).unref());
