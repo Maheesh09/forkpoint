@@ -1,7 +1,13 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { AddressInfo } from "node:net";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
-import { practiceQuestions, stats, strength } from "./insights.js";
+import { renderDecisions, renderViva } from "./export.js";
+import { forkpointHome, listProjects, Mode, MODES, readConfig, writeConfig } from "./home.js";
+import { practiceQuestions, reviewState, stats, strength } from "./insights.js";
+import { readProfile, record, STRONG_AT, summarize } from "./profile.js";
 import { nextScenario } from "./scenarios.js";
 import { Store } from "./store.js";
 
@@ -14,26 +20,87 @@ class HttpError extends Error {
   }
 }
 
+export interface DashboardOptions {
+  port?: number;
+  /** The project to show first. Defaults to the most recently active one. */
+  project?: string;
+}
+
 export function stateOf(store: Store) {
   const decisions = store.all();
   const scenarios = store.scenarios();
+  const checks = store.checks();
   return {
-    project: store.config().project,
-    level: store.config().level,
-    decisions: decisions.map((d) => ({ ...d, strength: strength(d) })),
+    project: { id: store.project.id, name: store.project.name, root: store.project.root, remote: store.project.remote },
+    mode: readConfig().mode,
+    decisions: decisions.map((d) => ({ ...d, strength: strength(d), review: reviewState(d) })),
     scenarios,
-    stats: stats(decisions, scenarios),
+    checks,
+    recaps: store.recaps(),
+    stats: stats(decisions, scenarios, checks),
   };
 }
 
-/** Handle one API request. Exported for tests; returns the JSON body. */
-export async function handleApi(store: Store, method: string, path: string, body: any): Promise<unknown> {
+function storeOf(query: URLSearchParams, fallback?: string): Store {
+  const id = query.get("project") || fallback || listProjects()[0]?.id;
+  const store = id ? Store.byId(id) : undefined;
+  if (!store) throw new HttpError(404, "No project yet. Make a decision with your AI assistant first.");
+  return store;
+}
+
+/** Recent commits touching each linked file, so a decision links to the code that implements it. */
+export function codeLinks(store: Store, files: string[]) {
+  const root = store.root;
+  return files.map((file) => {
+    const abs = resolve(root, file);
+    const inside = !relative(root, abs).startsWith("..") && !isAbsolute(relative(root, abs));
+    const exists = inside && existsSync(abs);
+    let commits: { hash: string; date: string; subject: string }[] = [];
+    if (exists && existsSync(join(root, ".git"))) {
+      const res = spawnSync("git", ["log", "-n", "3", "--format=%h%x09%as%x09%s", "--", abs], { cwd: root, encoding: "utf8", timeout: 5000 });
+      if (res.status === 0) {
+        commits = res.stdout
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => {
+            const [hash, date, ...subject] = line.split("\t");
+            return { hash, date, subject: subject.join("\t") };
+          });
+      }
+    }
+    return { path: file, exists, commits };
+  });
+}
+
+/** Handle one API request. Exported for tests; returns the JSON body (or a string for exports). */
+export async function handleApi(method: string, path: string, query: URLSearchParams, body: any, fallbackProject?: string): Promise<unknown> {
+  if (method === "GET" && path === "/api/projects") {
+    return { projects: listProjects(), default: fallbackProject ?? listProjects()[0]?.id };
+  }
+  if (method === "GET" && path === "/api/profile") {
+    const p = readProfile();
+    return { topics: summarize(p), history: p.history.slice(-60).reverse(), strongAt: STRONG_AT, mode: readConfig().mode };
+  }
+  if (method === "POST" && path === "/api/mode") {
+    if (!MODES.includes(body?.mode)) throw new HttpError(400, `mode must be one of ${MODES.join(", ")}`);
+    return writeConfig({ mode: body.mode as Mode });
+  }
+
+  const store = storeOf(query, fallbackProject);
   if (method === "GET" && path === "/api/state") return stateOf(store);
 
-  let m = path.match(/^\/api\/decisions\/(\d+)\/practice$/);
+  if (method === "GET" && path === "/api/export") {
+    const kind = query.get("kind") === "viva" ? "viva" : "decisions";
+    return { filename: kind === "viva" ? "VIVA-PACK.md" : "DECISIONS.md", markdown: kind === "viva" ? renderViva(store) : renderDecisions(store) };
+  }
+
+  let m = path.match(/^\/api\/decisions\/(\d+)\/(practice|code)$/);
   if (method === "GET" && m) {
     const d = store.get(Number(m[1]));
-    if (!d || d.status === "pending") throw new HttpError(404, "No resolved decision with that id");
+    if (!d) throw new HttpError(404, "No decision with that id");
+    if (m[2] === "code") return { files: codeLinks(store, d.files ?? []) };
+    if (d.status === "pending") throw new HttpError(404, "No resolved decision with that id");
     return { decision: d, questions: practiceQuestions(d) };
   }
 
@@ -43,6 +110,15 @@ export async function handleApi(store: Store, method: string, path: string, body
     if (!reason) throw new HttpError(400, "reason is required");
     if (reason.length > 2000) throw new HttpError(400, "reason is too long");
     return store.updateReason(Number(m[1]), reason);
+  }
+
+  m = path.match(/^\/api\/decisions\/(\d+)\/review$/);
+  if (method === "POST" && m) {
+    const result = body?.result;
+    if (!["correct", "partial", "wrong"].includes(result)) throw new HttpError(400, "result must be correct, partial or wrong");
+    const d = store.addReview(Number(m[1]), result);
+    record(d.category, { kind: "check", result }, store.project.id);
+    return { ...d, strength: strength(d), review: reviewState(d) };
   }
 
   if (method === "POST" && path === "/api/scenarios/next") {
@@ -63,19 +139,20 @@ export async function handleApi(store: Store, method: string, path: string, body
   throw new HttpError(404, "Not found");
 }
 
+const SECURITY_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:",
+};
+
 function send(res: ServerResponse, status: number, type: string, body: string): void {
-  res.writeHead(status, {
-    "Content-Type": type,
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:",
-  });
+  res.writeHead(status, { "Content-Type": type, ...SECURITY_HEADERS });
   res.end(body);
 }
 
 function readBody(req: IncomingMessage): Promise<any> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveBody, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => {
@@ -86,9 +163,9 @@ function readBody(req: IncomingMessage): Promise<any> {
       } else chunks.push(c);
     });
     req.on("end", () => {
-      if (!chunks.length) return resolve({});
+      if (!chunks.length) return resolveBody({});
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       } catch {
         reject(new HttpError(400, "Invalid JSON"));
       }
@@ -97,7 +174,46 @@ function readBody(req: IncomingMessage): Promise<any> {
   });
 }
 
-export function createDashboardServer(store: Store): Server {
+/** A fingerprint of the files behind a project's view; when it changes, open pages are told to refresh. */
+function fingerprint(projectId: string | null): string {
+  const files = [join(forkpointHome(), "profile.json"), join(forkpointHome(), "config.json")];
+  if (projectId && /^[a-z0-9-]+$/.test(projectId)) {
+    const dir = join(forkpointHome(), "projects", projectId);
+    files.push(join(dir, "decisions.json"), join(dir, "recaps.json"));
+  }
+  return files
+    .map((f) => {
+      try {
+        const s = statSync(f);
+        return `${s.mtimeMs}:${s.size}`;
+      } catch {
+        return "-";
+      }
+    })
+    .join("|");
+}
+
+/** Server-sent events: live updates instead of polling from the page. */
+function events(req: IncomingMessage, res: ServerResponse, projectId: string | null): void {
+  res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive", ...SECURITY_HEADERS });
+  res.write("retry: 2000\n\n");
+  let last = fingerprint(projectId);
+  let idle = 0;
+  const timer = setInterval(() => {
+    const now = fingerprint(projectId);
+    if (now !== last) {
+      last = now;
+      idle = 0;
+      res.write(`event: change\ndata: {}\n\n`);
+    } else if (++idle >= 25) {
+      idle = 0;
+      res.write(": ping\n\n");
+    }
+  }, 1000);
+  req.on("close", () => clearInterval(timer));
+}
+
+export function createDashboardServer(opts: DashboardOptions = {}): Server {
   return createServer(async (req, res) => {
     try {
       // Only answer requests addressed to localhost (blocks DNS-rebinding attacks).
@@ -108,32 +224,34 @@ export function createDashboardServer(store: Store): Server {
       if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
         return send(res, 200, "text/html; charset=utf-8", DASHBOARD_HTML);
       }
+      if (method === "GET" && url.pathname === "/api/events") return events(req, res, url.searchParams.get("project") || opts.project || null);
       if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "Not found");
       // Writes need a custom header: browsers cannot send it cross-site without a CORS preflight,
       // which this server never approves, so other websites cannot change your journal.
       if (method !== "GET" && req.headers["x-forkpoint"] !== "1") throw new HttpError(403, "Missing X-Forkpoint header");
       const body = method === "POST" ? await readBody(req) : undefined;
-      const result = await handleApi(store, method, url.pathname, body);
+      const result = await handleApi(method, url.pathname, url.searchParams, body, opts.project);
       send(res, 200, "application/json; charset=utf-8", JSON.stringify(result));
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
       const message = err instanceof Error ? err.message : "Server error";
-      send(res, status, "application/json; charset=utf-8", JSON.stringify({ error: message }));
+      if (!res.headersSent) send(res, status, "application/json; charset=utf-8", JSON.stringify({ error: message }));
     }
   });
 }
 
 /** Start on the given port, or the next free one. Resolves with the URL. */
-export function startDashboard(store: Store, port = 4777, attempts = 10): Promise<{ url: string; server: Server }> {
-  return new Promise((resolve, reject) => {
-    const server = createDashboardServer(store);
+export function startDashboard(opts: DashboardOptions = {}, attempts = 10): Promise<{ url: string; server: Server }> {
+  const port = opts.port ?? 4777;
+  return new Promise((resolveStart, reject) => {
+    const server = createDashboardServer(opts);
     server.once("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "EADDRINUSE" && attempts > 1) resolve(startDashboard(store, port + 1, attempts - 1));
+      if (err.code === "EADDRINUSE" && attempts > 1) resolveStart(startDashboard({ ...opts, port: port + 1 }, attempts - 1));
       else reject(err);
     });
     server.listen(port, "127.0.0.1", () => {
       const actual = (server.address() as AddressInfo).port;
-      resolve({ url: `http://localhost:${actual}`, server });
+      resolveStart({ url: `http://localhost:${actual}`, server });
     });
   });
 }
