@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { nextScenario, scenarioBrief } from "./scenarios.js";
 import { sameChoice } from "./store.js";
 import { VERSION } from "./version.js";
 const CATEGORIES = [
@@ -83,7 +84,8 @@ export function createServer(store) {
         if (!skipped && !chosen)
             return text("Provide `chosen` (or set skipped=true).");
         const d = store.resolve(id, { chosen, reason, skipped });
-        return text(afterDecision(d));
+        const resolvedCount = store.all().filter((x) => x.status !== "pending").length;
+        return text(afterDecision(d, resolvedCount));
     });
     server.registerTool("list_decisions", {
         title: "List project decisions",
@@ -110,6 +112,39 @@ export function createServer(store) {
         if (!target)
             return text(`No resolved decision with id ${id}.`);
         return text(examinerBrief(target));
+    });
+    server.registerTool("consequence_scenario", {
+        title: "Play a consequence scenario",
+        description: "Use when the user asks for a scenario, a challenge, or 'what could go wrong', or when record_decision " +
+            "suggests one. Returns a realistic later event that stresses one of the user's recorded decisions, with " +
+            "instructions for playing it out.",
+        inputSchema: {
+            decision_id: z.number().int().optional().describe("Target a specific decision. Omit to pick the best next one."),
+        },
+    }, async ({ decision_id }) => {
+        const next = nextScenario(store, decision_id);
+        if (!next)
+            return text("No decisions have been made yet, so there is nothing to stress-test.");
+        if ("lockedUntil" in next) {
+            return text(`Scenarios unlock some time after a decision is made. The next one unlocks at ${next.lockedUntil}.`);
+        }
+        const decision = store.get(next.decisionId);
+        return text(scenarioBrief(next, decision));
+    });
+    server.registerTool("record_scenario_answer", {
+        title: "Record a scenario answer and review",
+        description: "Save the user's answer to a consequence scenario, with your verdict and a one-sentence lesson.",
+        inputSchema: {
+            id: z.number().int(),
+            answer: z.string().describe("The user's answer, in their words"),
+            verdict: z.enum(["solid", "partial", "missed"]),
+            lesson: z.string().describe("One sentence the user should remember"),
+        },
+    }, async ({ id, answer, verdict, lesson }) => {
+        if (!store.scenarios().some((s) => s.id === id))
+            return text(`No scenario with id ${id}.`);
+        const s = store.answerScenario(id, { answer, verdict, lesson });
+        return text(`Scenario #${s.id} recorded as ${verdict}. Lesson saved. The user can review it in the dashboard (forkpoint dashboard).`);
     });
     return server;
 }
@@ -157,13 +192,23 @@ export function presentDecision(d, level) {
         `When the user answers, call record_decision with id=${d.id}, chosen=<their option>, reason=<their words>.`,
     ].join("\n");
 }
-function afterDecision(d) {
+const SCENARIO_EVERY = 3;
+function scenarioNudge(resolvedCount) {
+    return resolvedCount > 0 && resolvedCount % SCENARIO_EVERY === 0
+        ? [
+            `After finishing this part, offer the user a short consequence scenario (one line, e.g. "Want a quick`,
+            `'what could go wrong' scenario on one of your decisions?"). If they say yes, call consequence_scenario.`,
+        ]
+        : [];
+}
+function afterDecision(d, resolvedCount) {
     if (d.status === "skipped") {
         return [
             `Decision #${d.id} recorded as skipped. Implement your recommended option` +
                 (d.aiRecommendation ? `: ${d.aiRecommendation}` : "") +
                 ".",
             `Tell the user in one line what you chose and its main tradeoff, so they are not left blind.`,
+            ...scenarioNudge(resolvedCount),
         ].join("\n");
     }
     const lines = [`Decision #${d.id} recorded: ${d.chosen}.`];
@@ -181,7 +226,7 @@ function afterDecision(d) {
     if (!d.reason?.trim()) {
         lines.push(`The user gave no reason. Ask once: "In one line, why this one?" and do not push further.`);
     }
-    lines.push(`You may now implement it.`);
+    lines.push(`You may now implement it.`, ...scenarioNudge(resolvedCount));
     return lines.join("\n");
 }
 function summaryLine(d) {

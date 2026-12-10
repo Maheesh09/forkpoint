@@ -26,8 +26,11 @@ Rules:
 - If the user says "skip", record \`skipped: true\` and use your recommendation.
 - Implement what the user chose, even if it differs from your pick. If it has a serious problem
   (security hole, data loss, cannot work), say so once, plainly, then follow their final answer.
-- At most one open decision at a time. Batch small related choices into one decision.
+- One question per decision. Do not bundle separate choices (for example storage and authentication)
+  into one decision; ask them one after another. Only tightly coupled details belong together.
+- At most one open decision at a time.
 - When the user asks to be quizzed or to prepare for a viva or interview, call \`defend_decision\`.
+- When the user asks "what could go wrong" or wants a challenge, call \`consequence_scenario\`.
 `;
 export function wrapped() {
     return `${START}\n${RULES}${END}\n`;

@@ -18,11 +18,18 @@ export class Store {
         mkdirSync(this.dir, { recursive: true });
         writeJsonAtomic(join(this.dir, "config.json"), config);
     }
-    all() {
+    load() {
         const file = join(this.dir, "decisions.json");
         if (!existsSync(file))
-            return [];
-        return JSON.parse(readFileSync(file, "utf8")).decisions;
+            return { decisions: [], scenarios: [] };
+        const data = JSON.parse(readFileSync(file, "utf8"));
+        return { decisions: data.decisions ?? [], scenarios: data.scenarios ?? [] };
+    }
+    all() {
+        return this.load().decisions;
+    }
+    scenarios() {
+        return this.load().scenarios;
     }
     get(id) {
         return this.all().find((d) => d.id === id);
@@ -31,7 +38,8 @@ export class Store {
         return this.all().filter((d) => d.status === "pending");
     }
     open(input) {
-        const decisions = this.all();
+        const data = this.load();
+        const decisions = data.decisions;
         const id = decisions.reduce((max, d) => Math.max(max, d.id), 0) + 1;
         const decision = {
             ...input,
@@ -41,22 +49,63 @@ export class Store {
             createdAt: new Date().toISOString(),
         };
         decisions.push(decision);
-        this.save(decisions);
+        this.save(data);
         return decision;
     }
     resolve(id, update) {
-        const decisions = this.all();
-        const decision = decisions.find((d) => d.id === id);
+        const data = this.load();
+        const decision = data.decisions.find((d) => d.id === id);
         if (!decision)
             throw new Error(`No decision with id ${id}`);
         decision.status = update.skipped ? "skipped" : "decided";
         decision.chosen = update.skipped ? undefined : update.chosen;
         decision.reason = update.skipped ? undefined : update.reason;
         decision.decidedAt = new Date().toISOString();
-        this.save(decisions);
+        this.save(data);
         if (decision.status === "decided")
             this.writeAdr(decision);
         return decision;
+    }
+    /** Rewrite the reason of a decided decision (the user refining their own words). */
+    updateReason(id, reason) {
+        const data = this.load();
+        const decision = data.decisions.find((d) => d.id === id);
+        if (!decision)
+            throw new Error(`No decision with id ${id}`);
+        if (decision.status !== "decided")
+            throw new Error(`Decision #${id} is ${decision.status}, not decided`);
+        decision.reason = reason;
+        this.save(data);
+        this.writeAdr(decision);
+        return decision;
+    }
+    addScenario(input) {
+        const data = this.load();
+        if (!data.decisions.some((d) => d.id === input.decisionId))
+            throw new Error(`No decision with id ${input.decisionId}`);
+        const id = data.scenarios.reduce((max, s) => Math.max(max, s.id), 0) + 1;
+        const scenario = { ...input, id, status: "open", createdAt: new Date().toISOString() };
+        data.scenarios.push(scenario);
+        this.save(data);
+        return scenario;
+    }
+    /** Save the user's answer, and optionally the review (verdict + lesson) from the AI. */
+    answerScenario(id, update) {
+        const data = this.load();
+        const scenario = data.scenarios.find((s) => s.id === id);
+        if (!scenario)
+            throw new Error(`No scenario with id ${id}`);
+        if (update.answer !== undefined) {
+            scenario.answer = update.answer;
+            scenario.answeredAt = new Date().toISOString();
+        }
+        if (update.verdict)
+            scenario.verdict = update.verdict;
+        if (update.lesson !== undefined)
+            scenario.lesson = update.lesson;
+        scenario.status = scenario.verdict ? "reviewed" : scenario.answer ? "answered" : "open";
+        this.save(data);
+        return scenario;
     }
     /** True when a resolved decision mentions the given term (a package name, a tool). */
     covers(term) {
@@ -72,9 +121,9 @@ export class Store {
             return haystack.includes(needle);
         });
     }
-    save(decisions) {
+    save(data) {
         mkdirSync(this.dir, { recursive: true });
-        writeJsonAtomic(join(this.dir, "decisions.json"), { decisions });
+        writeJsonAtomic(join(this.dir, "decisions.json"), data);
     }
     writeAdr(d) {
         const dir = join(this.root, this.config().adrDir);

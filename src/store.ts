@@ -25,6 +25,25 @@ export interface Decision {
   reason?: string;
   createdAt: string;
   decidedAt?: string;
+  /** "ai" when opened by an AI assistant, "editor" when recorded from the VS Code extension. */
+  source?: "ai" | "editor";
+}
+
+export type ScenarioStatus = "open" | "answered" | "reviewed";
+export type Verdict = "solid" | "partial" | "missed";
+
+export interface Scenario {
+  id: number;
+  decisionId: number;
+  title: string;
+  story: string;
+  question: string;
+  status: ScenarioStatus;
+  answer?: string;
+  verdict?: Verdict;
+  lesson?: string;
+  createdAt: string;
+  answeredAt?: string;
 }
 
 export interface Config {
@@ -32,10 +51,13 @@ export interface Config {
   project: string;
   level: Level;
   adrDir: string;
+  /** Hours after a decision before its consequence scenarios unlock. */
+  scenarioDelayHours?: number;
 }
 
 interface Data {
   decisions: Decision[];
+  scenarios?: Scenario[];
 }
 
 export const FORKPOINT_DIR = ".forkpoint";
@@ -60,10 +82,19 @@ export class Store {
     writeJsonAtomic(join(this.dir, "config.json"), config);
   }
 
-  all(): Decision[] {
+  private load(): Required<Data> {
     const file = join(this.dir, "decisions.json");
-    if (!existsSync(file)) return [];
-    return (JSON.parse(readFileSync(file, "utf8")) as Data).decisions;
+    if (!existsSync(file)) return { decisions: [], scenarios: [] };
+    const data = JSON.parse(readFileSync(file, "utf8")) as Data;
+    return { decisions: data.decisions ?? [], scenarios: data.scenarios ?? [] };
+  }
+
+  all(): Decision[] {
+    return this.load().decisions;
+  }
+
+  scenarios(): Scenario[] {
+    return this.load().scenarios;
   }
 
   get(id: number): Decision | undefined {
@@ -75,7 +106,8 @@ export class Store {
   }
 
   open(input: Omit<Decision, "id" | "slug" | "status" | "createdAt">): Decision {
-    const decisions = this.all();
+    const data = this.load();
+    const decisions = data.decisions;
     const id = decisions.reduce((max, d) => Math.max(max, d.id), 0) + 1;
     const decision: Decision = {
       ...input,
@@ -85,21 +117,59 @@ export class Store {
       createdAt: new Date().toISOString(),
     };
     decisions.push(decision);
-    this.save(decisions);
+    this.save(data);
     return decision;
   }
 
   resolve(id: number, update: { chosen?: string; reason?: string; skipped: boolean }): Decision {
-    const decisions = this.all();
-    const decision = decisions.find((d) => d.id === id);
+    const data = this.load();
+    const decision = data.decisions.find((d) => d.id === id);
     if (!decision) throw new Error(`No decision with id ${id}`);
     decision.status = update.skipped ? "skipped" : "decided";
     decision.chosen = update.skipped ? undefined : update.chosen;
     decision.reason = update.skipped ? undefined : update.reason;
     decision.decidedAt = new Date().toISOString();
-    this.save(decisions);
+    this.save(data);
     if (decision.status === "decided") this.writeAdr(decision);
     return decision;
+  }
+
+  /** Rewrite the reason of a decided decision (the user refining their own words). */
+  updateReason(id: number, reason: string): Decision {
+    const data = this.load();
+    const decision = data.decisions.find((d) => d.id === id);
+    if (!decision) throw new Error(`No decision with id ${id}`);
+    if (decision.status !== "decided") throw new Error(`Decision #${id} is ${decision.status}, not decided`);
+    decision.reason = reason;
+    this.save(data);
+    this.writeAdr(decision);
+    return decision;
+  }
+
+  addScenario(input: Pick<Scenario, "decisionId" | "title" | "story" | "question">): Scenario {
+    const data = this.load();
+    if (!data.decisions.some((d) => d.id === input.decisionId)) throw new Error(`No decision with id ${input.decisionId}`);
+    const id = data.scenarios.reduce((max, s) => Math.max(max, s.id), 0) + 1;
+    const scenario: Scenario = { ...input, id, status: "open", createdAt: new Date().toISOString() };
+    data.scenarios.push(scenario);
+    this.save(data);
+    return scenario;
+  }
+
+  /** Save the user's answer, and optionally the review (verdict + lesson) from the AI. */
+  answerScenario(id: number, update: { answer?: string; verdict?: Verdict; lesson?: string }): Scenario {
+    const data = this.load();
+    const scenario = data.scenarios.find((s) => s.id === id);
+    if (!scenario) throw new Error(`No scenario with id ${id}`);
+    if (update.answer !== undefined) {
+      scenario.answer = update.answer;
+      scenario.answeredAt = new Date().toISOString();
+    }
+    if (update.verdict) scenario.verdict = update.verdict;
+    if (update.lesson !== undefined) scenario.lesson = update.lesson;
+    scenario.status = scenario.verdict ? "reviewed" : scenario.answer ? "answered" : "open";
+    this.save(data);
+    return scenario;
   }
 
   /** True when a resolved decision mentions the given term (a package name, a tool). */
@@ -115,9 +185,9 @@ export class Store {
     });
   }
 
-  private save(decisions: Decision[]): void {
+  private save(data: Required<Data>): void {
     mkdirSync(this.dir, { recursive: true });
-    writeJsonAtomic(join(this.dir, "decisions.json"), { decisions } satisfies Data);
+    writeJsonAtomic(join(this.dir, "decisions.json"), data satisfies Data);
   }
 
   private writeAdr(d: Decision): void {
