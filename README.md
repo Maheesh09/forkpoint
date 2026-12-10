@@ -14,10 +14,16 @@ Works with **Claude Code**, **Cursor** and **GitHub Copilot (VS Code agent mode)
 
 ## Quick start
 
+Forkpoint is not on npm yet. Install it from GitHub once (recommended, especially on Windows):
+
 ```bash
-# inside your project
-npx forkpoint init
+npm install -g github:Maheesh09/forkpoint
+
+# then, inside the project you are building
+forkpoint init
 ```
+
+Or run it without installing: `npx -y github:Maheesh09/forkpoint init`.
 
 Restart your AI tool, then build as usual. When the AI hits a real design choice you'll see:
 
@@ -77,7 +83,7 @@ Existing files are merged, not overwritten. Running `init` again is safe. Commit
 `docs/decisions/` so your journal lives with the code.
 
 > The generated MCP configs contain the absolute path to your project. If teammates clone the repo,
-> each person runs `npx forkpoint init` once.
+> each person runs `forkpoint init` once.
 
 ## How enforcement works
 

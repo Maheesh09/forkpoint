@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CURSOR_RULE, upsertBlock } from "./rules.js";
 import { Level, Store } from "./store.js";
+import { PACKAGE_SPEC } from "./version.js";
 
 export type Tool = "claude" | "cursor" | "copilot";
 export const ALL_TOOLS: Tool[] = ["claude", "cursor", "copilot"];
@@ -18,11 +19,15 @@ interface Launch {
   args: string[];
 }
 
-/** How editors should start this CLI: via npx when installed from npm, otherwise via node + absolute path. */
+/**
+ * How editors should start this CLI. A run from npx's temporary cache is re-fetched with npx;
+ * a global or local install is started with node + its absolute path, which also works on Windows
+ * where editors cannot spawn `.cmd` shims directly.
+ */
 export function launchCommand(): Launch {
   const script = resolve(process.argv[1] ?? "");
-  const viaNpx = script.includes(`${"_npx"}`) || process.env.npm_command === "exec";
-  return viaNpx ? { command: "npx", args: ["-y", "forkpoint"] } : { command: "node", args: [script] };
+  const viaNpx = /[\\/]_npx[\\/]/.test(script);
+  return viaNpx ? { command: "npx", args: ["-y", PACKAGE_SPEC] } : { command: "node", args: [script] };
 }
 
 export function init(opts: InitOptions): string[] {
