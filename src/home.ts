@@ -204,3 +204,30 @@ export function slug(s: string): string {
     .replace(/^-|-$/g, "")
     .slice(0, 50);
 }
+
+// ---------------------------------------------------------------------------
+// Registrations made by the editor extension (it has no config file of its own to read back)
+
+export interface EditorRegistration {
+  /** The editor's name, e.g. "Visual Studio Code" or "Cursor". */
+  app: string;
+  via: "vscode" | "cursor";
+  version: string;
+  at: string;
+}
+
+function editorsFile(): string {
+  return join(forkpointHome(), "editors.json");
+}
+
+export function recordEditorRegistration(reg: Omit<EditorRegistration, "at">): void {
+  const all = readJson<Record<string, EditorRegistration>>(editorsFile()) ?? {};
+  all[reg.app] = { ...reg, at: new Date().toISOString() };
+  writeJsonAtomic(editorsFile(), all);
+}
+
+/** Editors where the extension registered the server recently (it re-records on every start). */
+export function editorRegistrations(maxAgeDays = 30, now = Date.now()): EditorRegistration[] {
+  const all = readJson<Record<string, EditorRegistration>>(editorsFile()) ?? {};
+  return Object.values(all).filter((r) => now - Date.parse(r.at) <= maxAgeDays * 86_400_000);
+}

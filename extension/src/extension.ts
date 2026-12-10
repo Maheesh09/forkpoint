@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import { startDashboard } from "../../src/dashboard.js";
 import { addedDependencies, isManifest, MANIFEST_EXCLUDE, MANIFEST_GLOB, parseDependencies } from "../../src/deps.js";
 import { renderDecisions } from "../../src/export.js";
-import { isUnsafeProjectDir, Mode, MODES, readConfig, writeConfig } from "../../src/home.js";
+import { isUnsafeProjectDir, Mode, MODES, readConfig, recordEditorRegistration, writeConfig } from "../../src/home.js";
 import { stats, strength, Strength } from "../../src/insights.js";
 import { nextScenario } from "../../src/scenarios.js";
 import { registeredGlobally, SERVER_NAME } from "../../src/setup.js";
@@ -24,6 +24,14 @@ let registration: "vscode" | "cursor" | "global" | "unsupported" = "unsupported"
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   registration = registerMcpServer(context);
+  if (registration === "vscode" || registration === "cursor") {
+    // Lets `forkpoint doctor` see this registration, which lives in the editor, not in a config file.
+    try {
+      recordEditorRegistration({ app: vscode.env.appName || registration, via: registration, version: VERSION });
+    } catch {
+      // A read-only home folder must not stop the extension.
+    }
+  }
 
   const tree = new DecisionTree();
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);

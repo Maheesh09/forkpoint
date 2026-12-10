@@ -10,11 +10,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installedPackages, evaluate } from "../dist/hook.js";
 import { Store, resolveAnswer, letterIndex, rateReason } from "../dist/store.js";
-import { identifyProject, normalizeRemote, isUnsafeProjectDir, writeConfig, readConfig } from "../dist/home.js";
+import { identifyProject, normalizeRemote, isUnsafeProjectDir, writeConfig, readConfig, recordEditorRegistration } from "../dist/home.js";
 import { detectProject } from "../dist/detect.js";
 import { readProfile, record, decisionPolicy, STRONG_AT } from "../dist/profile.js";
 import { stats } from "../dist/insights.js";
-import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc, vscodeUserDirs } from "../dist/setup.js";
+import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc, vscodeUserDirs, winQuote } from "../dist/setup.js";
 import { doctor } from "../dist/doctor.js";
 import { INSTRUCTIONS } from "../dist/server.js";
 
@@ -140,7 +140,12 @@ test("a v0.2 .forkpoint folder is imported once, and doctor --fix cleans only Fo
   assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), "# Notes\n\nMine.\n");
   assert.deepEqual(JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8")), { mcpServers: { other: { command: "x" } } });
   assert.ok(!existsSync(join(root, ".cursor", "rules", "forkpoint.mdc")));
-  assert.ok(existsSync(join(root, ".forkpoint")), "the old journal folder is left for the user to delete");
+  assert.match(res.stdout, /Moved the old \.forkpoint\/ folder out of the project/);
+  assert.ok(!existsSync(join(root, ".forkpoint")), "the old folder leaves the project");
+  const backup = res.stdout.match(/backup of the old folder is in (.+?)\.\n/)[1];
+  assert.ok(existsSync(join(backup, "decisions.json")), "a backup is kept");
+  assert.equal(new Store(root).all().length, 1, "the journal is intact");
+  assert.doesNotMatch(run(["doctor", "--root", root]).stdout, /Files from Forkpoint 0.2/, "nothing left to fix");
 });
 
 test("setup registers at user level for each detected tool, and remove undoes it", () => {
@@ -179,6 +184,8 @@ test("setup registers at user level for each detected tool, and remove undoes it
 
   setup({ launch, run: fakeClaude, only: ["vscode"] });
   assert.ok(JSON.parse(readFileSync(join(vscodeDir, "mcp.json"), "utf8")).servers.forkpoint);
+  // Windows command line for the `claude` shim: one quoted string, no args array (avoids Node's DEP0190).
+  assert.equal(["claude", "mcp", "add", "--", "C:\\Program Files\\nodejs\\node.exe", 'a"b'].map(winQuote).join(" "), 'claude mcp add -- "C:\\Program Files\\nodejs\\node.exe" "a""b"');
   assert.deepEqual(JSON.parse(stripJsonc('{ // c\n "a": "http://x", /* b */ "b": [1,], }')), { a: "http://x", b: [1] });
 });
 
@@ -218,8 +225,9 @@ test("MCP server: instructions, 3 capped tools, plan → letter answers → shor
         { title: "Where do todos live?", topic: "database", options: [{ name: "SQLite", tradeoff: "one file, single writer" }, { name: "PostgreSQL", tradeoff: "robust, needs a server" }], recommend: "SQLite", major: true },
       ],
     });
-    assert.match(block, /🔀 #1 Live updates for the todo list\?\nA\. Polling: simplest, wasteful at scale\nB\. WebSockets/);
-    assert.match(block, /🔀 #2 Where do todos live\?/);
+    // A Markdown list, so chat UIs keep each option on its own line.
+    assert.match(block, /🔀 \*\*#1 Live updates for the todo list\?\*\*\n\n- \*\*A\.\*\* Polling: simplest, wasteful at scale\n- \*\*B\.\*\* WebSockets/);
+    assert.match(block, /🔀 \*\*#2 Where do todos live\?\*\*/);
     assert.match(block, /Reply with a letter for each/);
     assert.doesNotMatch(block.split("Then call")[0], /recommend|SSE is/i, "the AI's pick stays hidden");
     assert.match(block, /Checks after the feature: communication, database/);
@@ -246,7 +254,7 @@ test("MCP server: instructions, 3 capped tools, plan → letter answers → shor
 
     // Mid-build decision, skip, file links.
     const raised = await call("forkpoint_decide", { raise: { title: "Retry failed pushes?", topic: "error-handling", options: [{ name: "No retry", tradeoff: "simple, loses updates" }, { name: "Backoff", tradeoff: "reliable, more code" }], recommend: "B" } });
-    assert.match(raised, /🔀 #3 Retry failed pushes\?/);
+    assert.match(raised, /🔀 \*\*#3 Retry failed pushes\?/);
     assert.match(await call("forkpoint_decide", { answers: [{ id: 3, answer: "skip" }] }), /#3 skipped[\s\S]*Backoff/);
     assert.equal(readProfile().topics["error-handling"].score, -1);
     assert.match(await call("forkpoint_decide", { link: { id: 1, files: ["src\\events.ts"] } }), /OK linked 1/);
@@ -288,8 +296,8 @@ test("adaptive mode asks only about weak topics; quick mode asks only major ones
     const cache = { title: "Cache the todo counts?", topic: "caching", options: [{ name: "Redis", tradeoff: "fast, another service" }, { name: "In-process", tradeoff: "simple, per instance" }], recommend: "Redis" };
     const auth = { title: "How do users log in?", topic: "auth", options: [{ name: "Sessions", tradeoff: "easy revoke, state" }, { name: "JWT", tradeoff: "stateless, hard revoke" }], recommend: "A" };
     const block = await call("forkpoint_plan", { decisions: [cache, auth] });
-    assert.match(block, /🔀 #2 How do users log in\?/);
-    assert.doesNotMatch(block, /🔀 #1/);
+    assert.match(block, /🔀 \*\*#2 How do users log in\?/);
+    assert.doesNotMatch(block, /#1 Cache/);
     assert.match(block, /Decided for you \(you know this topic well\): #1 Redis\. Say "ask me"/);
     assert.match(block, /Checks after the feature: auth\./);
     const store = new Store(project);
@@ -315,7 +323,7 @@ test("a server started in the home folder finds the project through MCP roots, o
 
   const withRoots = await connect(home, { roots: [project] });
   try {
-    assert.match(await withRoots.call("forkpoint_plan", plan), /🔀 #1/);
+    assert.match(await withRoots.call("forkpoint_plan", plan), /🔀 \*\*#1/);
   } finally {
     await withRoots.client.close();
   }
@@ -325,7 +333,7 @@ test("a server started in the home folder finds the project through MCP roots, o
   try {
     assert.match(await without.call("forkpoint_plan", plan), /project_path/);
     const other = tmp();
-    assert.match(await without.call("forkpoint_plan", { ...plan, project_path: other }), /🔀 #1/);
+    assert.match(await without.call("forkpoint_plan", { ...plan, project_path: other }), /🔀 \*\*#1/);
     assert.equal(new Store(other).all().length, 1);
   } finally {
     await without.client.close();
@@ -362,7 +370,14 @@ test("doctor explains what is missing and confirms the server starts", async () 
   assert.ok(findings.some((f) => f.ok === true && /server starts and offers 3 tools/.test(f.title)), JSON.stringify(findings));
   assert.ok(findings.some((f) => /Project detected: app/.test(f.title)));
 
+  // Registered by the editor extension: no config file, but doctor still sees it.
   mkdirSync(join(home, ".cursor"));
+  recordEditorRegistration({ app: "Grok Build", via: "cursor", version: "0.3.0" });
+  findings = await doctor(project, { run: none, skipServer: true });
+  assert.ok(findings.some((f) => f.ok === true && f.title === "Grok Build: registered by the Forkpoint extension"));
+  assert.ok(!findings.some((f) => /not registered in any AI tool/.test(f.title)));
+  assert.ok(!findings.some((f) => /^Cursor: found/.test(f.title)), "the extension covers Cursor");
+
   setup({ launch: { command: process.execPath, args: [CLI] }, run: none });
   findings = await doctor(project, { run: none, skipServer: true });
   assert.ok(findings.some((f) => f.ok === true && /Cursor: registered/.test(f.title)));

@@ -10,7 +10,7 @@ import { runHook } from "./hook.js";
 import { nextScenario } from "./scenarios.js";
 import { serve } from "./server.js";
 import { cleanLegacy, remove, setup, TARGETS } from "./setup.js";
-import { Store } from "./store.js";
+import { archiveLegacyFolder, Store } from "./store.js";
 import { VERSION } from "./version.js";
 const HELP = `forkpoint ${VERSION}: you make the design decisions, the AI writes the code.
 
@@ -97,10 +97,13 @@ async function main() {
         case "doctor": {
             const cwd = resolve(flag(args, "--root") ?? process.cwd());
             if (args.includes("--fix") && !isUnsafeProjectDir(cwd)) {
-                new Store(cwd); // imports the old journal first, so nothing is lost
+                const store = new Store(cwd); // imports the old journal first, so nothing is lost
                 const changed = cleanLegacy(cwd);
                 if (changed.length)
                     console.log(`Removed Forkpoint 0.2 entries from:\n${changed.map((f) => `  ${f}`).join("\n")}\n`);
+                const backup = archiveLegacyFolder(store);
+                if (backup)
+                    console.log(`Moved the old .forkpoint/ folder out of the project. Your journal is in ${store.dir}; a backup of the old folder is in ${backup}.\n`);
             }
             const findings = await doctor(cwd);
             for (const f of findings) {

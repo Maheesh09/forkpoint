@@ -110,12 +110,20 @@ function editJson(file, edit) {
 /** Runs `claude …`. FORKPOINT_CLAUDE_BIN overrides the binary (tests, unusual installs). */
 export const claudeCli = (args) => {
     const bin = process.env.FORKPOINT_CLAUDE_BIN ?? "claude";
-    const win = process.platform === "win32";
-    // On Windows `claude` is a .cmd shim, which needs a shell; quote every argument for it.
-    const q = (s) => (win && /[\s"&|<>^]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const res = spawnSync(win ? q(bin) : bin, win ? args.map(q) : args, { encoding: "utf8", shell: win, timeout: 30_000 });
+    const opts = { encoding: "utf8", timeout: 30_000 };
+    // On Windows `claude` is a .cmd shim, which needs a shell. Node 24 warns (DEP0190) when args are passed
+    // alongside shell: true, so build one command line with every argument quoted instead.
+    const res = process.platform === "win32"
+        ? spawnSync([bin, ...args].map(winQuote).join(" "), { ...opts, shell: true })
+        : spawnSync(bin, args, opts);
     return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error };
 };
+/** Quote one argument for cmd.exe. */
+export function winQuote(s) {
+    if (s && !/[\s"&|<>^%!()]/.test(s))
+        return s;
+    return `"${s.replace(/"/g, '""')}"`;
+}
 function hasClaudeCli(run) {
     const res = run(["--version"]);
     return !res.error && res.status === 0;

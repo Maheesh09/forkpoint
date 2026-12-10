@@ -14,7 +14,7 @@ import { VERSION } from "./version.js";
  * Kept to about 150 words: clients send them with every request.
  */
 export const INSTRUCTIONS = `Forkpoint: the user makes the design decisions; you write the code.
-1. When a task involves real design choices (library, database, data model, API style, auth, caching, concurrency, architecture, infrastructure), first give a 5-line system map: the parts, how they connect, which decisions shape them. Then call forkpoint_plan once with the 2-4 big decisions. Show the block it returns exactly and wait for the reply.
+1. When a task involves real design choices (library, database, data model, API style, auth, caching, concurrency, architecture, infrastructure), first give a 5-line system map: the parts, how they connect, which decisions shape them. Then call forkpoint_plan once with the 2-4 big decisions. Show the block it returns exactly, each option on its own line, and wait for the reply.
 2. Record the reply with forkpoint_decide. A letter alone is a full answer; rate any reason none, vague or tradeoff. Then build without stopping. Raise a new decision mid-build only for a genuinely new fork.
 3. After each step, add a two-line why-note linking the code to the user's decision (#id).
 4. After a feature, if Forkpoint listed its topic for checks, ask one short recall question and log it (forkpoint_check quiz).
@@ -222,10 +222,11 @@ export function plan(store: Store, items: DecisionInput[], task?: string): strin
 
   const lines: string[] = [];
   if (ask.length) {
-    lines.push("Show the user exactly this, then wait:", "");
+    lines.push("Show the user exactly this Markdown, one option per line, then wait:", "");
     for (const d of ask) {
-      lines.push(`🔀 #${d.id} ${d.title}`);
-      d.options.forEach((o, i) => lines.push(`${String.fromCharCode(65 + i)}. ${o.name}: ${tradeoffLine(o)}`));
+      // A Markdown list keeps each option on its own line in every chat UI (plain lines get joined).
+      lines.push(`🔀 **#${d.id} ${d.title}**`, "");
+      d.options.forEach((o, i) => lines.push(`- **${String.fromCharCode(65 + i)}.** ${o.name}: ${tradeoffLine(o)}`));
       lines.push("");
     }
     lines.push(
