@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forkpoint</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20128%20128%22%3E%3Crect%20width%3D%22128%22%20height%3D%22128%22%20rx%3D%2228%22%20fill%3D%22%23c2410c%22/%3E%3Cpath%20d%3D%22M52%20108V60c0-19%2011-31%2031-31%22%20stroke%3D%22%23fffdf7%22%20stroke-width%3D%2214%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22/%3E%3Cpath%20d%3D%22M52%2064h38%22%20stroke%3D%22%231d1b16%22%20stroke-width%3D%2211%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%220.5%2017%22/%3E%3Ccircle%20cx%3D%2252%22%20cy%3D%2264%22%20r%3D%2211%22%20fill%3D%22%231d1b16%22%20stroke%3D%22%23fffdf7%22%20stroke-width%3D%225%22/%3E%3Ccircle%20cx%3D%2288%22%20cy%3D%2229%22%20r%3D%229%22%20fill%3D%22%23fffdf7%22/%3E%3C/svg%3E">
 <script>
   // Apply a saved theme before first paint, so the page never flashes the wrong colours.
   try { const t = localStorage.getItem("forkpoint-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
@@ -62,7 +63,7 @@
   header { background: var(--paper); border-bottom: 1px solid var(--rule-2); position: sticky; top: 0; z-index: 5; }
   .bar1 { max-width: 1080px; margin: 0 auto; padding: 14px 28px 0; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 9px; font: 600 19px/1 var(--serif); letter-spacing: -0.01em; text-decoration: none; }
-  .brand svg { width: 22px; height: 22px; color: var(--signal); }
+  .brand svg { width: 26px; height: 26px; }
   .ctl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
   .ctl select { font: inherit; font-size: 13px; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 6px; padding: 4px 8px; max-width: 260px; }
   .spacer { flex: 1; }
@@ -268,7 +269,7 @@
 <header>
   <div class="bar1">
     <a class="brand" href="#overview" aria-label="Forkpoint overview">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 3v8c0 3 2 4.5 5 6.5S14 20 14 21"/><path d="M5 11c0 3 3 4 9 4h5" stroke-dasharray="2.6 3"/><circle cx="5" cy="11" r="2.4" fill="currentColor" stroke="none"/></svg>
+      <svg aria-hidden="true" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#c2410c"/><path d="M52 108V60c0-19 11-31 31-31" stroke="#fffdf7" stroke-width="14" stroke-linecap="round" fill="none"/><path d="M52 64h38" stroke="#1d1b16" stroke-width="11" stroke-linecap="round" stroke-dasharray="0.5 17"/><circle cx="52" cy="64" r="11" fill="#1d1b16" stroke="#fffdf7" stroke-width="5"/><circle cx="88" cy="29" r="9" fill="#fffdf7"/></svg>
       forkpoint
     </a>
     <label class="ctl"><span class="sr">Project</span><select id="project-switch"></select></label>

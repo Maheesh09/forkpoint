@@ -4,6 +4,11 @@
   "description": "You make the design decisions, the AI writes the code. Connects Forkpoint to your editor's AI chat with no setup, and shows how well you can defend your project.",
   "version": "0.3.0",
   "publisher": "maheesh09",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1d1b16",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
