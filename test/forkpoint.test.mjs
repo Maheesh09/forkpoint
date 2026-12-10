@@ -14,7 +14,7 @@ import { identifyProject, normalizeRemote, isUnsafeProjectDir, writeConfig, read
 import { detectProject } from "../dist/detect.js";
 import { readProfile, record, decisionPolicy, STRONG_AT } from "../dist/profile.js";
 import { stats } from "../dist/insights.js";
-import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc } from "../dist/setup.js";
+import { setup, remove, detect, legacyFiles, cleanLegacy, cursorConfigPath, copilotConfigPath, claudeSettingsPath, stripJsonc, vscodeUserDirs } from "../dist/setup.js";
 import { doctor } from "../dist/doctor.js";
 import { INSTRUCTIONS } from "../dist/server.js";
 
@@ -146,7 +146,8 @@ test("a v0.2 .forkpoint folder is imported once, and doctor --fix cleans only Fo
 test("setup registers at user level for each detected tool, and remove undoes it", () => {
   const home = sandbox();
   mkdirSync(join(home, ".cursor"));
-  mkdirSync(join(home, ".config", "Code", "User"), { recursive: true });
+  const vscodeDir = vscodeUserDirs()[0]; // per platform: AppData, Library/Application Support or .config
+  mkdirSync(vscodeDir, { recursive: true });
   writeFileSync(join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }));
   const calls = [];
   const fakeClaude = (args) => {
@@ -163,7 +164,7 @@ test("setup registers at user level for each detected tool, and remove undoes it
   assert.ok(cursor.mcpServers.other, "other servers are kept");
   const copilot = JSON.parse(readFileSync(copilotConfigPath(), "utf8"));
   assert.equal(copilot.mcpServers.forkpoint.type, "stdio");
-  assert.ok(!existsSync(join(home, ".config", "Code", "User", "mcp.json")), "the older VS Code file only with --vscode-profile");
+  assert.ok(!existsSync(join(vscodeDir, "mcp.json")), "the older VS Code file only with --vscode-profile");
   const hook = JSON.parse(readFileSync(claudeSettingsPath(), "utf8")).hooks.PreToolUse;
   assert.equal(hook.length, 1);
   setup({ launch, run: fakeClaude, strict: true });
@@ -177,7 +178,7 @@ test("setup registers at user level for each detected tool, and remove undoes it
   assert.ok(calls.some((c) => c === "mcp remove -s user forkpoint"));
 
   setup({ launch, run: fakeClaude, only: ["vscode"] });
-  assert.ok(JSON.parse(readFileSync(join(home, ".config", "Code", "User", "mcp.json"), "utf8")).servers.forkpoint);
+  assert.ok(JSON.parse(readFileSync(join(vscodeDir, "mcp.json"), "utf8")).servers.forkpoint);
   assert.deepEqual(JSON.parse(stripJsonc('{ // c\n "a": "http://x", /* b */ "b": [1,], }')), { a: "http://x", b: [1] });
 });
 
