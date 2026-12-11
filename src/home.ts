@@ -2,6 +2,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
+import { asRecord, readVersioned, Schema, writeVersioned } from "./schema.js";
 
 /**
  * Everything Forkpoint keeps lives in the user's home folder, never in the project:
@@ -29,18 +30,34 @@ export interface GlobalConfig {
 
 const DEFAULT_CONFIG: GlobalConfig = { version: 2, mode: "adaptive" };
 
+/**
+ * config.json formats. 1: no version field (never written by a released home folder, handled anyway).
+ * 2: { version, mode, scenarioDelayHours? }.
+ */
+export const CONFIG_SCHEMA: Schema<GlobalConfig> = {
+  name: "settings",
+  current: 2,
+  migrations: { 1: (d) => ({ ...asRecord(d) }) },
+  normalize: (d) => {
+    const raw = asRecord<unknown>(d) as Partial<GlobalConfig>;
+    const mode = raw.mode && MODES.includes(raw.mode) ? raw.mode : DEFAULT_CONFIG.mode;
+    return { ...DEFAULT_CONFIG, ...raw, version: 2, mode };
+  },
+};
+
+function configFile(): string {
+  return join(forkpointHome(), "config.json");
+}
+
 export function readConfig(): GlobalConfig {
-  const file = join(forkpointHome(), "config.json");
-  const raw = readJson<Partial<GlobalConfig>>(file);
-  const mode = raw?.mode && MODES.includes(raw.mode) ? raw.mode : DEFAULT_CONFIG.mode;
-  return { ...DEFAULT_CONFIG, ...raw, version: 2, mode };
+  return readVersioned(configFile(), CONFIG_SCHEMA) ?? { ...DEFAULT_CONFIG };
 }
 
 export function writeConfig(update: Partial<GlobalConfig>): GlobalConfig {
-  const file = join(forkpointHome(), "config.json");
+  const file = configFile();
   return withFileLock(file, () => {
     const next = { ...readConfig(), ...update, version: 2 as const };
-    writeJsonAtomic(file, next);
+    writeVersioned(file, CONFIG_SCHEMA, next);
     return next;
   });
 }

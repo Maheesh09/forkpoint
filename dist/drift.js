@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isManifest, parseDependencies } from "./deps.js";
-import { readJson, withFileLock, writeJsonAtomic } from "./home.js";
+import { withFileLock } from "./home.js";
+import { asArray, asRecord, readVersioned, writeVersioned } from "./schema.js";
 const TECHS = [
     // Databases. Redis and Memcached are caches, so adding one next to Postgres is not drift.
     { name: "PostgreSQL", family: "database", words: ["postgres", "postgresql", "psql", "pg", "neon"], packages: ["pg", "postgres", "pg-promise", "@neondatabase/serverless", "@vercel/postgres", "psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "npgsql", "npgsql.entityframeworkcore.postgresql", "pgx", "pq", "tokio-postgres", "postgis"] },
@@ -177,9 +178,18 @@ export function conflicts(store, packages) {
 function stateFile(store) {
     return join(store.dir, "drift.json");
 }
+/** drift.json formats. 1: { seen, dismissed, known }; a missing version is the same format. */
+export const DRIFT_SCHEMA = {
+    name: "drift state",
+    current: 1,
+    migrations: {},
+    normalize: (d) => {
+        const s = asRecord(d);
+        return { ...s, seen: asRecord(s.seen), dismissed: asArray(s.dismissed), known: asRecord(s.known) };
+    },
+};
 function readState(store) {
-    const s = readJson(stateFile(store));
-    return { seen: s?.seen ?? {}, dismissed: s?.dismissed ?? [], known: s?.known ?? {} };
+    return readVersioned(stateFile(store), DRIFT_SCHEMA) ?? { seen: {}, dismissed: [], known: {} };
 }
 function driftKey(d) {
     return `${d.decisionId}:+${d.added.map((a) => a.name).sort().join(",")}:-${[...d.removed].sort().join(",")}`;
@@ -224,7 +234,7 @@ export function findDrift(store, deps = projectDependencies(store.root)) {
     }
     if (JSON.stringify(seenNow) !== JSON.stringify(state.seen)) {
         try {
-            withFileLock(stateFile(store), () => writeJsonAtomic(stateFile(store), { ...readState(store), seen: seenNow }));
+            withFileLock(stateFile(store), () => writeVersioned(stateFile(store), DRIFT_SCHEMA, { ...readState(store), seen: seenNow }));
         }
         catch {
             // Drift tracking is a hint; never fail a tool call or a page over it.
@@ -245,7 +255,7 @@ export function answerDrift(store, decisionId, answer, deps = projectDependencie
         if (drift) {
             withFileLock(stateFile(store), () => {
                 const s = readState(store);
-                writeJsonAtomic(stateFile(store), { ...s, dismissed: [...new Set([...s.dismissed, driftKey(drift)])].slice(-200) });
+                writeVersioned(stateFile(store), DRIFT_SCHEMA, { ...s, dismissed: [...new Set([...s.dismissed, driftKey(drift)])].slice(-200) });
             });
         }
         return { kept: d };
@@ -262,7 +272,7 @@ export function answerDrift(store, decisionId, answer, deps = projectDependencie
     const still = [...against.keys()].filter((p) => deps.has(p));
     withFileLock(stateFile(store), () => {
         const s = readState(store);
-        writeJsonAtomic(stateFile(store), { ...s, known: { ...s.known, [result.next.id]: still } });
+        writeVersioned(stateFile(store), DRIFT_SCHEMA, { ...s, known: { ...s.known, [result.next.id]: still } });
     });
     return result;
 }

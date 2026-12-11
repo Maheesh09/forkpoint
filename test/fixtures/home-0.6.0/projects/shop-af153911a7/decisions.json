@@ -1,0 +1,85 @@
+{
+  "version": 2,
+  "decisions": [
+    {
+      "title": "Which database?",
+      "category": "database",
+      "options": [
+        {
+          "name": "PostgreSQL",
+          "tradeoff": "joins, schema work"
+        },
+        {
+          "name": "MongoDB",
+          "tradeoff": "flexible, weak joins"
+        }
+      ],
+      "keywords": [
+        "pg"
+      ],
+      "aiRecommendation": "PostgreSQL",
+      "major": true,
+      "source": "ai",
+      "id": 1,
+      "slug": "which-database",
+      "status": "decided",
+      "createdAt": "2026-12-11T11:01:10.907Z",
+      "chosen": "PostgreSQL",
+      "reason": "orders need joins and transactions",
+      "reasonQuality": "tradeoff",
+      "by": "user",
+      "decidedAt": "2026-12-11T11:01:10.908Z",
+      "reviews": [
+        {
+          "at": "2026-12-11T11:01:10.913Z",
+          "result": "partial"
+        }
+      ]
+    },
+    {
+      "title": "How do users log in?",
+      "category": "auth",
+      "options": [
+        {
+          "name": "Sessions"
+        },
+        {
+          "name": "JWT"
+        }
+      ],
+      "keywords": [],
+      "source": "ai",
+      "id": 2,
+      "slug": "how-do-users-log-in",
+      "status": "skipped",
+      "createdAt": "2026-12-11T11:01:10.908Z",
+      "by": "user",
+      "decidedAt": "2026-12-11T11:01:10.909Z"
+    }
+  ],
+  "scenarios": [
+    {
+      "decisionId": 1,
+      "title": "Traffic spike",
+      "story": "Black Friday",
+      "question": "What breaks?",
+      "id": 1,
+      "status": "reviewed",
+      "createdAt": "2026-12-11T11:01:10.911Z",
+      "answer": "connection pool",
+      "answeredAt": "2026-12-11T11:01:10.912Z",
+      "verdict": "solid",
+      "lesson": "pool size"
+    }
+  ],
+  "checks": [
+    {
+      "decisionId": 1,
+      "topic": "database",
+      "question": "Why not Mongo?",
+      "result": "correct",
+      "id": 1,
+      "at": "2026-12-11T11:01:10.910Z"
+    }
+  ]
+}
