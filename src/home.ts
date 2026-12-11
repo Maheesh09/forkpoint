@@ -231,14 +231,17 @@ export function withFileLock<T>(file: string, update: () => T, timeoutMs = 5000)
       closeSync(openSync(lock, "wx"));
       break;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      // Windows answers EPERM (not EEXIST) while another process is still deleting the lock file.
+      if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+      let age = 0;
       try {
-        if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS) {
-          rmSync(lock, { force: true });
-          continue;
-        }
+        age = Date.now() - statSync(lock).mtimeMs;
       } catch {
-        continue; // released between the open and the stat
+        // released between the open and the stat: try again after the short wait
+      }
+      if (age > STALE_LOCK_MS) {
+        rmSync(lock, { force: true });
+        continue;
       }
       if (Date.now() > deadline) throw new Error(`Forkpoint could not save: ${lock} is held by another process. If no Forkpoint is running, delete that file.`);
       sleepSync(wait);
