@@ -130,13 +130,14 @@ forkpoint dashboard
 
 A local page (`localhost` only) that costs no AI tokens:
 
-- **Overview:** a fair score from reason quality and practice. It needs 5 of your own decisions and some
-  practice before it says "Ready for questions".
-- **Decisions:** search and filters, the options that were on the table, and the files and commits that
-  implement each decision.
-- **Review:** weak decisions come back after 1, 3 and 7 days.
-- **Scenarios**, **Profile** (strengths and weak topics across projects) and **Recaps** (a timeline).
-- **Export:** `DECISIONS.md`, a viva pack in Markdown, or a PDF through your browser's print dialog.
+Three tabs:
+
+- **Decisions:** a fair score from reason quality and practice (it needs 5 of your own decisions and some
+  practice before it says "Ready for questions"), what to do next, then every decision with search and
+  filters. Open one for the options that were on the table and the files and commits that implement it.
+  Export `DECISIONS.md`, a viva pack in Markdown, or a PDF through your browser's print dialog.
+- **Practice:** weak decisions come back after 1, 3 and 7 days, plus what-if scenarios built from your choices.
+- **You:** strengths and weak topics across all your projects, and a timeline of this project's sessions.
 - Live updates, a project switcher and a mode switch.
 
 ## Explain a project you already built

@@ -239,6 +239,7 @@
   .sessions > li::before { content: ""; position: absolute; left: 6px; top: 6px; bottom: 0; width: 2px; background: var(--rule-2); }
   .sessions > li::after { content: ""; position: absolute; left: 0; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--sheet); border: 2.5px solid var(--ink); }
   .sessions > li:last-child::before { display: none; }
+  .takeaway { margin-top: 44px; }
   .take { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .practice-q { font: 600 24px/1.3 var(--serif); margin: 6px 0 16px; }
   .progress { display: flex; gap: 4px; margin-bottom: 18px; }
@@ -270,7 +271,7 @@
 <a class="skip" href="#app">Skip to content</a>
 <header>
   <div class="bar1">
-    <a class="brand" href="#overview" aria-label="Forkpoint overview">
+    <a class="brand" href="#decisions" aria-label="Forkpoint: your decisions">
       <svg aria-hidden="true" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#c2410c"/><path d="M52 108V60c0-19 11-31 31-31" stroke="#fffdf7" stroke-width="14" stroke-linecap="round" fill="none"/><path d="M52 64h38" stroke="#1d1b16" stroke-width="11" stroke-linecap="round" stroke-dasharray="0.5 17"/><circle cx="52" cy="64" r="11" fill="#1d1b16" stroke="#fffdf7" stroke-width="5"/><circle cx="88" cy="29" r="9" fill="#fffdf7"/></svg>
       forkpoint
     </a>
@@ -286,12 +287,9 @@
     <button class="iconbtn" id="theme" type="button" aria-label="Switch colour theme"></button>
   </div>
   <nav aria-label="Sections">
-    <a href="#overview" data-tab="overview">Overview</a>
     <a href="#decisions" data-tab="decisions">Decisions</a>
-    <a href="#review" data-tab="review">Practice</a>
-    <a href="#scenarios" data-tab="scenarios">What-if scenarios</a>
-    <a href="#profile" data-tab="profile">Your skills</a>
-    <a href="#recaps" data-tab="recaps">Sessions</a>
+    <a href="#practice" data-tab="practice">Practice</a>
+    <a href="#you" data-tab="you">You</a>
     <a href="/explain" id="explain-link" class="out" title="Forgot how you built it? A map of the project and one request played through it">How it works</a>
   </nav>
 </header>
@@ -304,7 +302,9 @@ let state = null;
 let profile = null;
 let projects = [];
 let projectId = new URLSearchParams(location.search).get("project") || "";
-let view = { tab: "overview", id: null };
+let view = { tab: "decisions", id: null };
+// Three tabs. Older links (#overview, #review, #scenarios, #profile, #recaps) still land in the right one.
+const TAB_OF = { decisions: "decisions", overview: "decisions", practice: "practice", review: "practice", scenarios: "practice", you: "you", profile: "you", recaps: "you" };
 let practice = null;
 let filters = { q: "", status: "all", topic: "all" };
 let source = null;
@@ -387,10 +387,12 @@ function listen() {
 }
 
 function go(tab, id) {
+  // Only a decision or a scenario has a page of its own; every other route is one of the three tabs.
+  if (!(id && (tab === "decisions" || tab === "scenarios"))) { tab = TAB_OF[tab] || "decisions"; id = null; }
   view = { tab, id: id ?? null };
   const hash = "#" + tab + (view.id ? "/" + view.id : "");
   if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
-  if (tab !== "review") practice = null;
+  if (tab !== "practice") practice = null;
   render();
   window.scrollTo(0, 0);
 }
@@ -408,9 +410,9 @@ function paintNav() {
   const pending = state ? state.stats.pending : 0;
   document.getElementById("explain-link").href = "/explain" + (projectId ? "?project=" + encodeURIComponent(projectId) : "");
   document.querySelectorAll("nav a[data-tab]").forEach((a) => {
-    const on = a.dataset.tab === view.tab;
+    const on = a.dataset.tab === TAB_OF[view.tab];
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-    const n = a.dataset.tab === "review" ? due : a.dataset.tab === "decisions" ? pending : 0;
+    const n = a.dataset.tab === "practice" ? due : a.dataset.tab === "decisions" ? pending : 0;
     const label = a.textContent.replace(/\d+$/, "").trim();
     a.innerHTML = esc(label) + (n ? `<span class="count" aria-label="${n} need you">${n}</span>` : "");
   });
@@ -418,14 +420,18 @@ function paintNav() {
 
 function render() {
   paintNav();
-  if (view.tab === "profile") { app.innerHTML = profileView(); return bind(); }
+  if (view.tab === "you") { app.innerHTML = youView(); return bind(); }
   if (!state) {
     app.innerHTML = `<div class="empty">${FORK_ICON}<h1>Your first fork is ahead</h1>
       <p>Ask your AI assistant to build something. When it reaches a real design choice, it stops and shows you a few options. You pick one with a letter and say why. Each choice shows up here.</p>
       <p class="note">Not connected yet? Run <span class="mono">npx forkpoint-mcp setup</span>, or install the VS Code / Cursor extension.</p></div>`;
     return;
   }
-  const views = { overview, decisions, review: reviewView, scenarios, recaps: recapsView };
+  const views = {
+    decisions: () => (view.id ? decisionDetail(state.decisions.find((d) => d.id === view.id)) : decisionsHome()),
+    practice: practiceView,
+    scenarios: () => scenarioDetail(state.scenarios.find((s) => s.id === view.id)),
+  };
   app.innerHTML = views[view.tab]();
   bind();
 }
@@ -440,7 +446,7 @@ function nextSteps() {
     steps.push({ what: `Answer #${d.id} in your AI chat`, why: `"${esc(d.title)}" is waiting. Reply with the letter of the option you want and one line on why.`, action: `<a class="btn ghost" href="#decisions/${d.id}">See the options</a>` });
   }
   if (state.stats.due) {
-    steps.push({ what: `Review ${plural(state.stats.due, "decision")} from memory`, why: "Weak decisions come back after 1, 3 and 7 days. Two minutes each.", action: `<a class="btn ghost" href="#review">Start review</a>` });
+    steps.push({ what: `Review ${plural(state.stats.due, "decision")} from memory`, why: "Weak decisions come back after 1, 3 and 7 days. Two minutes each.", action: `<a class="btn ghost" href="#practice">Start review</a>` });
   }
   for (const d of ds.filter((x) => x.strength === "gap")) {
     steps.push({ what: `Own #${d.id}: the AI picked ${esc(d.aiRecommendation || "this")}`, why: `You skipped "${esc(d.title)}". If someone asks why, you'll need an answer.`, action: `<button class="btn ghost" data-practice="${d.id}">Practise it</button>` });
@@ -490,7 +496,8 @@ function sameName(a, b) {
   return !!a && !!b && (a.includes(b) || b.includes(a));
 }
 
-function overview() {
+/** The Decisions tab: how well you can explain the project, what needs you, then every fork. */
+function decisionsHome() {
   const s = state.stats;
   const p = state.project;
   if (!s.total) {
@@ -504,7 +511,6 @@ function overview() {
   const headline = !resolved.length ? `Your first fork is waiting for you.`
     : s.strong + s.auto === resolved.length ? `You can explain <em>every</em> decision in ${esc(p.name)}.`
     : `You can explain <em>${s.strong}</em> of ${resolved.length} decisions in ${esc(p.name)}.`;
-  const recent = ds.slice(-8);
   const scoreHint = s.readiness === "early" ? `It settles after ${5} of your own decisions.`
     : s.readiness === "practice" ? `Do ${plural(Math.max(0, 3 - s.practice.count), "more practice answer")} to confirm it.`
     : `${plural(s.practice.count, "practice answer")}${s.practice.score !== undefined ? `, ${s.practice.score}% right` : ""}.`;
@@ -528,21 +534,17 @@ function overview() {
     ${nextPanel()}
   </section>
 
-  <h2>The path so far</h2>
-  <div class="path">${recent.map((d) => forkBlock(d)).join("")}</div>
-  ${ds.length > recent.length ? `<p class="more"><a class="link" href="#decisions">See all ${ds.length} decisions</a></p>` : ""}
+  <h2>Every fork in the project</h2>
+  ${decisionToolbar()}
+  <div id="decision-list">${decisionList()}</div>
 
-  <div class="split" style="margin-top:44px">
-    ${s.byCategory.length ? `<section><h3>By topic</h3>${s.byCategory.map((c) => `<div class="topicrow"><div class="row"><span class="grow">${esc(c.category)}</span><span class="note">${plural(c.total, "decision")}</span></div>
-      <div class="mini" aria-hidden="true">${["strong", "auto", "weak", "gap"].map((k) => c[k] ? `<i style="flex:${c[k]};background:${{ strong: "var(--own)", auto: "var(--auto)", weak: "var(--thin)", gap: "var(--ai)" }[k]}"></i>` : "").join("")}</div></div>`).join("")}</section>` : ""}
-    <section><h3>Take it with you</h3>
-      <p class="note" style="margin-top:0">For a README, a report, or practice before someone questions you on the project.</p>
-      <div class="take">
-        <button class="btn ghost" data-export="decisions">DECISIONS.md</button>
-        <button class="btn ghost" data-export="viva">Viva pack (.md)</button>
-        <button class="btn ghost" data-print>Viva pack (PDF)</button>
-      </div></section>
-  </div>`;
+  <section class="takeaway"><h3>Take it with you</h3>
+    <p class="note" style="margin-top:0">For a README, a report, or practice before someone questions you on the project.</p>
+    <div class="take">
+      <button class="btn ghost" data-export="decisions">DECISIONS.md</button>
+      <button class="btn ghost" data-export="viva">Viva pack (.md)</button>
+      <button class="btn ghost" data-print>Viva pack (PDF)</button>
+    </div></section>`;
 }
 
 // ---------- Decisions ----------
@@ -560,18 +562,13 @@ function decisionList() {
   return list.length ? `<div class="path">${[...list].reverse().map((d) => forkBlock(d)).join("")}</div>` : `<div class="empty">No decisions match.</div>`;
 }
 
-function decisions() {
-  if (view.id) return decisionDetail(state.decisions.find((d) => d.id === view.id));
-  if (!state.decisions.length) return `<div class="empty">${FORK_ICON}<h1>No decisions yet</h1><p>They appear here as you answer them in your AI chat.</p></div>`;
+function decisionToolbar() {
   const topics = [...new Set(state.decisions.map((d) => d.category))].sort();
-  return `<div class="eyebrow">${esc(state.project.name)}</div><h1>Every fork in the project</h1>
-    <p class="lede">Each design choice, the options you passed on, and your reason. Newest first. Open one to improve your reason or test yourself on it.</p>
-    <div class="toolbar">
+  return `<div class="toolbar">
       <label class="sr" for="search">Search decisions</label><input type="search" id="search" placeholder="Search titles, options and reasons" value="${esc(filters.q)}">
       <label class="sr" for="f-status">Filter by status</label><select id="f-status"><option value="all">Any status</option>${Object.keys(strengthLabel).map((k) => `<option value="${k}" ${filters.status === k ? "selected" : ""}>${strengthLabel[k]}</option>`).join("")}</select>
       <label class="sr" for="f-topic">Filter by topic</label><select id="f-topic"><option value="all">Any topic</option>${topics.map((t) => `<option ${filters.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
-    </div>
-    <div id="decision-list">${decisionList()}</div>`;
+    </div>`;
 }
 
 function decisionDetail(d) {
@@ -628,21 +625,28 @@ function scenarioRow(s) {
     <div class="side">${s.verdict ? tag(s.verdict, s.verdict) : tag(s.answer ? "weak" : "pending", s.answer ? "answered" : "open")}</div></a>`;
 }
 
-function scenarios() {
-  if (view.id) return scenarioDetail(state.scenarios.find((s) => s.id === view.id));
+/** What-if scenarios, as the second half of the Practice tab. */
+function scenariosSection() {
   const has = state.decisions.some((d) => d.status !== "pending");
-  return `<h1>What-if scenarios</h1>
+  return `<h2>What-if scenarios</h2>
     <p class="lede">One of your past choices meets a real-world problem. Say what breaks and what you'd change, then compare with the tradeoffs you recorded.</p>
-    <div class="actions" style="margin-bottom:22px"><button class="btn signal" data-scenario="" ${has ? "" : "disabled"}>New scenario</button>
+    <div class="actions" style="margin-bottom:18px"><button class="btn signal" data-scenario="" ${has ? "" : "disabled"}>New scenario</button>
     ${has ? `<span class="note">Built from your decisions. No AI tokens used.</span>` : `<span class="note">Make a decision first.</span>`}</div>
-    ${state.scenarios.length ? `<div class="rows">${[...state.scenarios].reverse().map(scenarioRow).join("")}</div>` : `<div class="empty">No scenarios yet.</div>`}`;
+    ${state.scenarios.length ? `<div class="rows">${[...state.scenarios].reverse().map(scenarioRow).join("")}</div>` : `<p class="note">No scenarios yet.</p>`}`;
+}
+
+/** The Practice tab: spaced review first, then scenarios. A running quiz takes the whole tab. */
+function practiceView() {
+  const review = reviewView();
+  const resolved = state.decisions.some((d) => d.status !== "pending");
+  return practice || !resolved ? review : review + scenariosSection();
 }
 
 function scenarioDetail(s) {
-  if (!s) return `<div class="empty">Scenario not found. <a class="link" href="#scenarios">Back to scenarios</a></div>`;
+  if (!s) return `<div class="empty">Scenario not found. <a class="link" href="#practice">Back to practice</a></div>`;
   const d = state.decisions.find((x) => x.id === s.decisionId);
   return `<div>
-    <a class="link back" href="#scenarios">← All scenarios</a>
+    <a class="link back" href="#practice">← Practice</a>
     <div class="eyebrow">What if… · from <a class="link" href="#decisions/${d.id}">#${d.id} ${esc(d.title)}</a></div>
     <h1>${esc(s.title)}</h1>
     <div class="card story" style="margin-top:16px">${md(s.story)}</div>
@@ -708,7 +712,7 @@ function profileView() {
   const max = Math.max(profile.strongAt * 1.5, ...topics.map((t) => t.score));
   const levelName = { strong: "Strong", growing: "Growing", weak: "Still learning" };
   const lvl = (t) => t.level === "strong" ? "strong" : t.level === "growing" ? "growing" : "learning";
-  return `<h1>Your skills</h1>
+  return `<h1>You</h1>
     <p class="lede">Across all your projects. In <em>adaptive</em> mode, once a topic reaches ${profile.strongAt} points Forkpoint stops asking you about it and lets the AI decide.</p>
     ${topics.length ? `<div class="split">
       <div class="card"><h3 style="margin-top:0">Strong</h3>${topics.filter((t) => t.level === "strong").map((t) => esc(t.topic)).join(", ") || `<span class="note">None yet</span>`}</div>
@@ -725,15 +729,22 @@ function profileView() {
 
 // ---------- Sessions ----------
 
-function recapsView() {
+/** Sessions, as the second half of the You tab. */
+function sessionsSection() {
   const recaps = [...state.recaps].reverse();
-  if (!recaps.length) return `<h1>Sessions</h1><div class="empty"><p>At the end of a working session your AI saves a short recap here: what was built, the decisions made, and one thing to review.</p></div>`;
-  return `<h1>Sessions</h1><p class="lede">What you built in each session, and the decisions behind it. Newest first.</p>
+  return `<h2>Sessions in ${esc(state.project.name)}</h2>` + (!recaps.length
+    ? `<p class="note">At the end of a working session your AI saves a short recap here: what was built, the decisions made, and one thing to review.</p>`
+    : `<p class="lede">What you built in each session, and the decisions behind it. Newest first.</p>
     <ul class="sessions">${recaps.map((r) => `<li><div class="eyebrow">${new Date(r.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>
       <p style="margin:0 0 6px;font:600 17px/1.4 var(--serif)">${esc(r.summary)}</p>
       ${r.built.length ? `<ul class="check">${r.built.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
       ${r.decisionIds.length ? `<p class="note">Decisions: ${r.decisionIds.map((id) => `<a class="link" href="#decisions/${id}">#${id}</a>`).join(", ")}</p>` : ""}
-      ${r.review ? `<p>${tag("weak", "Review")} ${esc(r.review)}</p>` : ""}</li>`).join("")}</ul>`;
+      ${r.review ? `<p>${tag("weak", "Review")} ${esc(r.review)}</p>` : ""}</li>`).join("")}</ul>`);
+}
+
+/** The You tab: your skills across projects, then this project's sessions. */
+function youView() {
+  return profileView() + (state ? sessionsSection() : "");
 }
 
 // ---------- Exports ----------
@@ -780,7 +791,7 @@ function bind() {
     navigator.clipboard.writeText(document.getElementById(el.dataset.copy).textContent).then(() => toast("Copied"), () => toast("Copy failed"));
   }));
   app.querySelectorAll("[data-practice]").forEach((el) => el.addEventListener("click", async () => {
-    try { const r = await api("GET", q(`/api/decisions/${el.dataset.practice}/practice`)); practice = { ...r, i: 0, answers: [], revealed: false, graded: false }; go("review"); }
+    try { const r = await api("GET", q(`/api/decisions/${el.dataset.practice}/practice`)); practice = { ...r, i: 0, answers: [], revealed: false, graded: false }; go("practice"); }
     catch (e) { toast(e.message); }
   }));
   app.querySelectorAll("[data-grade]").forEach((el) => el.addEventListener("click", async () => {
@@ -809,7 +820,7 @@ function bind() {
 }
 
 function fromHash() {
-  const m = location.hash.match(/^#(overview|decisions|review|scenarios|profile|recaps)(?:\/(\d+))?$/);
+  const m = location.hash.match(/^#(decisions|practice|you|overview|review|scenarios|profile|recaps)(?:\/(\d+))?$/);
   if (m) go(m[1], m[2] ? Number(m[2]) : null);
   else render();
 }
