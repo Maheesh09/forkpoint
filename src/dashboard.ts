@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { AddressInfo } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -94,7 +94,8 @@ export async function handleApi(method: string, path: string, query: URLSearchPa
     // The folder comes from the command line or a known journal, never from the page, so a page can't read other folders.
     // A focus (subfolder) is checked by the Store: it must be a folder inside the project.
     const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject, query.get("focus") ?? undefined) : new Store(explainRoot);
-    if (method === "GET" && path === "/api/explain") return explain(store.focusDir, store);
+    // `journal` lets the page subscribe to live updates even when it was opened without ?project=.
+    if (method === "GET" && path === "/api/explain") return { ...explain(store.focusDir, store), journal: store.project.id };
     if (method === "POST") {
       const node = typeof body?.node === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(body.node) ? body.node : "";
       if (!node) throw new HttpError(400, "node is required");
@@ -197,6 +198,12 @@ function fingerprint(projectId: string | null): string {
   if (projectId && /^[a-z0-9-]+$/.test(projectId)) {
     const dir = join(forkpointHome(), "projects", projectId);
     files.push(join(dir, "decisions.json"), join(dir, "recaps.json"));
+    // Explain maps and notes (one pair per mapped folder), so the walkthrough appears when the AI sends it.
+    try {
+      for (const f of readdirSync(dir).sort()) if (/^explain.*\.json$/.test(f)) files.push(join(dir, f));
+    } catch {
+      // no journal yet
+    }
   }
   return files
     .map((f) => {

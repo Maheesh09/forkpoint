@@ -243,7 +243,7 @@ export function mapBrief(name, facts, existing) {
         "   - flows: the 1-3 most important paths, 6-14 steps each, from the trigger to the result. Each step: the node, the file and line where it happens (or the function name as symbol), and one plain sentence to say out loud.",
         "Do not invent files or lines: Forkpoint rejects steps it cannot find, and shows the real code itself.",
         "",
-        "What a quick scan found, to start from:",
+        "What Forkpoint found, to start from:",
         facts,
     ]
         .filter((l, i, a) => l || a[i - 1])

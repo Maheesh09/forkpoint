@@ -200,6 +200,20 @@
 
   .empty { text-align: center; padding: 80px 20px; color: var(--ink-2); max-width: 560px; margin: 0 auto; }
   .empty h1 { font: 600 26px var(--serif); color: var(--ink); }
+  /* ---------- Not mapped yet: one step, nothing else ---------- */
+  .waiting { max-width: 560px; margin: 0 auto; padding: 72px 0 40px; }
+  .waiting h1 { font: 600 28px/1.2 var(--serif); letter-spacing: -0.01em; margin: 0 0 6px; }
+  .waiting .lede { margin: 0 0 26px; color: var(--ink-2); font-size: 16px; }
+  .ask { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 8px; padding: 16px 18px; }
+  .ask .label { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+  .ask .row { display: flex; gap: 12px; align-items: center; }
+  .ask q { flex: 1; font: 500 16px var(--mono); color: var(--ink); quotes: none; }
+  .listening { display: flex; gap: 9px; align-items: center; margin: 14px 2px 0; font-size: 14px; color: var(--ink-2); }
+  .listening i { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); flex: none; }
+  @media (prefers-reduced-motion: no-preference) { .listening i { animation: breathe 1.8s ease-in-out infinite; } }
+  @keyframes breathe { 50% { opacity: 0.25; } }
+  .found { margin: 36px 2px 0; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-3); }
+  .found b { font: 600 13px var(--mono); color: var(--ink-2); }
   .loading { padding: 120px 0; text-align: center; font: 13px var(--mono); color: var(--ink-3); }
   .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(10px); background: var(--ink); color: var(--paper); padding: 9px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 20; }
   .toast.show { opacity: 1; transform: translateX(-50%); }
@@ -297,6 +311,27 @@ async function load() {
   document.getElementById("crumb").textContent = model.project.name;
   document.title = `How ${model.project.name} works · Forkpoint`;
   renderAll();
+  listen();
+}
+
+/** Live updates: the map appears (or refreshes) as soon as your AI sends it. */
+function listen() {
+  const journal = params.get("project") || model.journal;
+  if (!journal || listen.source) return;
+  listen.source = new EventSource("/api/events?project=" + encodeURIComponent(journal));
+  listen.source.addEventListener("change", async () => {
+    const before = model;
+    let next;
+    try { next = await api("GET", "/api/explain" + projectQ); } catch { return; }
+    const mapAt = (m) => (m.source === "ai" && m.mapped ? m.mapped.at : "");
+    if (mapAt(next) === mapAt(before)) return; // a note or a decision changed, not the map
+    playing = false; clearTimeout(timer);
+    model = next;
+    selected = null; step = -1; flowIndex = 0; editing = false;
+    document.getElementById("crumb").textContent = model.project.name;
+    renderAll();
+    toast(before.source === "ai" ? "Your AI updated the map" : "Your AI sent the map");
+  });
 }
 
 // =====================================================================
@@ -760,8 +795,6 @@ function sourceLine() {
   }
   return "";
 }
-const scanNotice = () => model.source === "ai" ? "" :
-  `<div class="notice"><span><strong>This is a quick scan.</strong> It only sees packages and routes, so a big system looks small. For the full map, ask the AI assistant in your editor: <q>${ASK}</q></span><button class="btn" id="copy-ask" type="button">Copy</button></div>`;
 
 async function saveNote(node, reason) {
   try {
@@ -810,17 +843,34 @@ function exportImage() {
 // =====================================================================
 const GLYPH = (cls) => `<svg viewBox="-8 -8 16 16" aria-hidden="true"><g class="glyph ${cls}"><path d="M0 6 V1 M0 1 L-4.5 -5 M0 1 L4.5 -5"/><circle cx="0" cy="6.5" r="1.9"/></g></svg>`;
 
+const count = (n, one) => `<b>${n}</b> ${one}${n === 1 ? "" : "s"}`;
+
+/** Before the AI has mapped the project: the one thing to do, and a sign the page is listening. */
+function renderWaiting() {
+  const f = model.facts || { files: model.scanned, packages: [], routes: [] };
+  app.innerHTML = `
+    <section class="waiting">
+      <h1>How ${esc(model.project.name)} works</h1>
+      <p class="lede">Your AI hasn't mapped this project yet. It takes one message.</p>
+      <div class="ask">
+        <div class="label">Paste this into the AI chat in your editor</div>
+        <div class="row"><q>${ASK}</q><button class="btn ink" id="copy-ask" type="button">Copy</button></div>
+      </div>
+      <p class="listening"><i></i>Waiting for the map. This page updates by itself.</p>
+      <p class="found">Your AI starts from what Forkpoint found: ${count(f.files, "code file")}, ${count(f.packages.length, "package")}, ${count(f.routes.length, "HTTP route")}.</p>
+    </section>`;
+  document.getElementById("copy-ask").onclick = async () => {
+    try { await navigator.clipboard.writeText(ASK); toast("Copied. Paste it into your AI chat"); } catch { toast(ASK); }
+  };
+}
+
 function renderAll() {
-  if (!model.nodes.length) {
-    app.innerHTML = `<div class="empty"><h1>Nothing to draw yet</h1><p>A quick scan found ${model.scanned} source files in <code>${esc(model.project.root)}</code> but no framework, database or service it knows. Ask the AI assistant in your editor: <q>${ASK}</q>. It reads the code and draws the real map here.</p></div>`;
-    return;
-  }
+  if (model.source !== "ai" || !model.nodes.length) return renderWaiting();
   layout = computeLayout(model);
   app.innerHTML = `
     <section class="intro">
       <h1>How ${esc(model.project.name)} works</h1>
       <p class="summary">${esc(model.summary)}</p>
-      ${scanNotice()}
       <div class="meta">
         <div class="grow">${sourceLine()}</div>
         <div class="decisions" id="decisions"></div>
@@ -839,8 +889,6 @@ function renderAll() {
       <aside class="story" id="story" aria-label="Follow a request"></aside>
     </div>
     <aside class="drawer" id="panel" aria-live="polite" aria-hidden="true"></aside>`;
-  const copy = document.getElementById("copy-ask");
-  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(ASK); toast("Copied. Paste it into your AI chat"); } catch { toast(ASK); } };
   document.getElementById("export").onclick = exportImage;
   drawMap();
   const svg = document.getElementById("map");

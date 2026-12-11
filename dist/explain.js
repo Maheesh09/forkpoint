@@ -1,137 +1,11 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fromAiMap } from "./explain-map.js";
-import { findGitRoot } from "./home.js";
 export const LANES = ["client", "server", "data", "outside"];
-const T = (name, group, alts, why) => ({ name, group, alts, why });
-/** Groups become nodes. Order within a group in CATALOGUE = priority (first match wins the node's fork). */
-const GROUPS = {
-    ui: { lane: "client", question: "UI framework", label: "Pages", role: "What the user sees and clicks", kind: "ui" },
-    state: { lane: "client", question: "Data fetching", label: "Client data", role: "Fetches and caches data for the pages", kind: "state" },
-    api: { lane: "server", question: "Server framework", label: "API", role: "Receives requests and sends answers", kind: "api" },
-    auth: { lane: "server", question: "Sign-in", label: "Auth", role: "Checks who is calling", kind: "auth" },
-    realtime: { lane: "server", question: "Live updates", label: "Realtime", role: "Pushes changes to open pages", kind: "realtime" },
-    logic: { lane: "server", question: "", label: "Your logic", role: "The rules of the app, in your own code", kind: "logic" },
-    orm: { lane: "data", question: "Data access", label: "Data access", role: "Turns code into database queries", kind: "orm" },
-    db: { lane: "data", question: "Database", label: "Database", role: "Keeps the data", kind: "db" },
-    cache: { lane: "data", question: "Cache or queue", label: "Cache", role: "Fast memory and background jobs", kind: "cache" },
-    payments: { lane: "outside", question: "Payments", label: "Payments", role: "Takes money", kind: "external" },
-    ai: { lane: "outside", question: "AI model", label: "AI model", role: "Generates text or answers", kind: "external" },
-    email: { lane: "outside", question: "Sending email", label: "Email", role: "Sends email", kind: "external" },
-    files: { lane: "outside", question: "File storage", label: "File storage", role: "Keeps uploads", kind: "external" },
-    hosting: { lane: "outside", question: "Hosting", label: "Hosting", role: "Where it runs", kind: "hosting" },
-};
-const CATALOGUE = [
-    // client
-    [["next"], T("Next.js", "ui", ["React + Vite", "Remix"], "pages and API in one project, with server rendering for fast first loads")],
-    [["nuxt"], T("Nuxt", "ui", ["Vue + Vite", "Next.js"], "pages and server in one Vue project, with server rendering")],
-    [["@sveltejs/kit"], T("SvelteKit", "ui", ["Next.js", "Svelte + Vite"], "small bundles and routing, server code next to pages")],
-    [["@remix-run/react", "@remix-run/node"], T("Remix", "ui", ["Next.js"], "forms and data loading built on web standards")],
-    [["astro"], T("Astro", "ui", ["Next.js", "plain HTML"], "mostly content pages that ship very little JavaScript")],
-    [["expo", "react-native"], T("React Native", "ui", ["Flutter", "native apps"], "one codebase for iOS and Android in React")],
-    [["@angular/core"], T("Angular", "ui", ["React", "Vue"], "batteries included: router, forms and dependency injection")],
-    [["electron"], T("Electron", "ui", ["Tauri", "a web app"], "a desktop app built with web tech")],
-    [["vue"], T("Vue", "ui", ["React", "Svelte"], "approachable templates with reactivity built in")],
-    [["svelte"], T("Svelte", "ui", ["React", "Vue"], "compiles to small, fast code with little runtime")],
-    [["solid-js"], T("SolidJS", "ui", ["React", "Svelte"], "fine-grained reactivity without a virtual DOM")],
-    [["react"], T("React", "ui", ["Vue", "Svelte"], "components plus the biggest ecosystem and hiring pool")],
-    [["@tanstack/react-query", "@tanstack/vue-query", "react-query"], T("TanStack Query", "state", ["SWR", "fetch in useEffect"], "caches server data and refetches it for you")],
-    [["swr"], T("SWR", "state", ["TanStack Query", "fetch in useEffect"], "small hook that caches and revalidates server data")],
-    [["@reduxjs/toolkit", "redux"], T("Redux", "state", ["Zustand", "React context"], "one predictable store for complex shared state")],
-    [["zustand"], T("Zustand", "state", ["Redux", "React context"], "tiny shared store without boilerplate")],
-    [["pinia"], T("Pinia", "state", ["Vuex", "props"], "the standard typed store for Vue")],
-    // server
-    [["@modelcontextprotocol/sdk"], T("MCP server", "api", ["REST API", "CLI only"], "AI tools like Claude Code and Cursor can call it directly")],
-    [["@nestjs/core"], T("NestJS", "api", ["Express", "Fastify"], "modules and dependency injection keep a big codebase organised")],
-    [["fastify"], T("Fastify", "api", ["Express", "Hono"], "fast, with request validation built in")],
-    [["hono"], T("Hono", "api", ["Express", "Fastify"], "tiny and runs on edge runtimes")],
-    [["koa"], T("Koa", "api", ["Express"], "a smaller, async-first take on Express")],
-    [["express"], T("Express", "api", ["Fastify", "NestJS"], "minimal and familiar, with middleware for everything")],
-    [["fastapi"], T("FastAPI", "api", ["Flask", "Django"], "async, and type hints become validation and API docs")],
-    [["django"], T("Django", "api", ["FastAPI", "Flask"], "admin, ORM and auth included")],
-    [["flask"], T("Flask", "api", ["FastAPI", "Django"], "small and simple to start")],
-    [["github.com/gin-gonic/gin"], T("Gin", "api", ["net/http", "Echo"], "fast routing with little code")],
-    [["github.com/labstack/echo/v4"], T("Echo", "api", ["Gin", "net/http"], "fast routing with middleware")],
-    [["github.com/gofiber/fiber/v2"], T("Fiber", "api", ["Gin", "net/http"], "Express-like API in Go")],
-    [["axum"], T("Axum", "api", ["Actix Web"], "type-safe handlers on Tokio")],
-    [["actix-web"], T("Actix Web", "api", ["Axum"], "very fast Rust web server")],
-    [["spring-boot"], T("Spring Boot", "api", ["Quarkus", "Micronaut"], "the standard, well-supported Java web stack")],
-    [["rails"], T("Rails", "api", ["Sinatra", "Django"], "convention over configuration, everything included")],
-    [["next-auth", "@auth/core", "@auth/nextjs"], T("Auth.js", "auth", ["Clerk", "own JWT"], "ready-made sign-in providers and sessions")],
-    [["@clerk/nextjs", "@clerk/clerk-react", "@clerk/express", "@clerk/clerk-sdk-node"], T("Clerk", "auth", ["Auth.js", "Auth0"], "hosted sign-in screens and user management")],
-    [["better-auth"], T("Better Auth", "auth", ["Auth.js", "Clerk"], "self-hosted auth with plugins")],
-    [["lucia"], T("Lucia", "auth", ["Auth.js", "own JWT"], "simple session auth you control")],
-    [["passport"], T("Passport", "auth", ["Auth.js", "own JWT"], "plug-in login strategies for Express")],
-    [["express-session"], T("Server sessions", "auth", ["JWT"], "easy to revoke: log out means really out")],
-    [["jsonwebtoken", "jose", "pyjwt", "python-jose", "djangorestframework-simplejwt"], T("JWT", "auth", ["server sessions"], "stateless tokens, no session store to run")],
-    [["flask-login"], T("Flask-Login", "auth", ["JWT"], "session login for Flask")],
-    [["socket.io"], T("Socket.IO", "realtime", ["polling", "server-sent events"], "two-way live messages with reconnects handled")],
-    [["ws"], T("WebSockets", "realtime", ["polling", "server-sent events"], "two-way live messages")],
-    [["pusher", "pusher-js"], T("Pusher", "realtime", ["Socket.IO"], "hosted live updates, no socket server to run")],
-    // data
-    [["prisma", "@prisma/client"], T("Prisma", "orm", ["Drizzle", "raw SQL"], "typed queries generated from one schema file, plus migrations")],
-    [["drizzle-orm"], T("Drizzle", "orm", ["Prisma", "raw SQL"], "SQL-like and light, typed without a generate step")],
-    [["typeorm"], T("TypeORM", "orm", ["Prisma", "raw SQL"], "classes with decorators map to tables")],
-    [["sequelize"], T("Sequelize", "orm", ["Prisma", "raw SQL"], "a mature ORM with many dialects")],
-    [["mongoose"], T("Mongoose", "orm", ["MongoDB driver"], "schemas and validation on top of MongoDB")],
-    [["knex"], T("Knex", "orm", ["an ORM", "raw SQL"], "a query builder: close to SQL, still composable")],
-    [["sqlalchemy", "flask-sqlalchemy"], T("SQLAlchemy", "orm", ["Django ORM", "raw SQL"], "the standard Python ORM and SQL toolkit")],
-    [["gorm.io/gorm"], T("GORM", "orm", ["database/sql", "sqlc"], "an ORM for Go structs")],
-    [["@supabase/supabase-js", "supabase"], T("Supabase", "db", ["Firebase", "own Postgres"], "hosted Postgres with auth and an instant API")],
-    [["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres", "psycopg2", "psycopg2-binary", "psycopg", "asyncpg", "github.com/lib/pq", "github.com/jackc/pgx/v5"], T("PostgreSQL", "db", ["MySQL", "MongoDB"], "relational data with joins, constraints and transactions")],
-    [["mysql2", "mysql", "pymysql", "mysqlclient"], T("MySQL", "db", ["PostgreSQL", "MongoDB"], "a popular relational database, easy to host")],
-    [["mongodb", "pymongo", "motor"], T("MongoDB", "db", ["PostgreSQL"], "flexible documents, so the schema can change fast")],
-    [["better-sqlite3", "sqlite3", "@libsql/client"], T("SQLite", "db", ["PostgreSQL"], "a single file, no database server to run")],
-    [["firebase", "firebase-admin"], T("Firestore", "db", ["Supabase", "MongoDB"], "realtime sync and no server to manage")],
-    [["bullmq", "bull", "celery"], T("Job queue", "cache", ["run inline", "cron"], "slow work runs in the background, not in the request")],
-    [["ioredis", "redis", "@upstash/redis"], T("Redis", "cache", ["in-memory", "Memcached"], "fast shared memory for sessions, caching or rate limits")],
-    // outside
-    [["stripe", "@stripe/stripe-js"], T("Stripe", "payments", ["PayPal", "Paddle"], "card payments without storing card numbers")],
-    [["openai"], T("OpenAI", "ai", ["Anthropic", "a local model"], "a hosted model behind one API call")],
-    [["@anthropic-ai/sdk", "anthropic"], T("Claude API", "ai", ["OpenAI", "a local model"], "a hosted model behind one API call")],
-    [["ai"], T("Vercel AI SDK", "ai", ["provider SDK"], "one API across model providers, with streaming")],
-    [["resend"], T("Resend", "email", ["SendGrid", "SMTP"], "simple email API")],
-    [["@sendgrid/mail"], T("SendGrid", "email", ["Resend", "SMTP"], "email API with delivery stats")],
-    [["nodemailer"], T("SMTP (Nodemailer)", "email", ["Resend", "SendGrid"], "any mail server, no vendor lock-in")],
-    [["@aws-sdk/client-s3", "boto3"], T("Amazon S3", "files", ["Cloudinary", "local disk"], "cheap, durable storage for files")],
-    [["cloudinary"], T("Cloudinary", "files", ["Amazon S3"], "stores images and resizes them on the fly")],
-    [["@vercel/blob"], T("Vercel Blob", "files", ["Amazon S3"], "file storage next to a Vercel deploy")],
-    [["uploadthing"], T("UploadThing", "files", ["Amazon S3"], "uploads without writing the plumbing")],
-];
-/** Small chips shown on a node; known, but not big enough to be their own fork. */
-const CHIPS = {
-    tailwindcss: ["Tailwind", "ui"],
-    "styled-components": ["styled-components", "ui"],
-    "@mui/material": ["MUI", "ui"],
-    "@chakra-ui/react": ["Chakra UI", "ui"],
-    "react-router-dom": ["React Router", "ui"],
-    vite: ["Vite", "ui"],
-    typescript: ["TypeScript", "api"],
-    zod: ["Zod", "api"],
-    "@trpc/server": ["tRPC", "api"],
-    graphql: ["GraphQL", "api"],
-    "@apollo/server": ["Apollo", "api"],
-    axios: ["axios", "state"],
-    pydantic: ["Pydantic", "api"],
-    uvicorn: ["Uvicorn", "api"],
-    gunicorn: ["Gunicorn", "api"],
-    bcrypt: ["bcrypt", "auth"],
-    bcryptjs: ["bcrypt", "auth"],
-    argon2: ["argon2", "auth"],
-};
-const HOSTING = [
-    ["vercel.json", T("Vercel", "hosting", ["Netlify", "own server"], "push to deploy, made for Next.js")],
-    ["netlify.toml", T("Netlify", "hosting", ["Vercel", "own server"], "push to deploy for static sites and functions")],
-    ["fly.toml", T("Fly.io", "hosting", ["Render", "a VPS"], "containers close to users, cheap to start")],
-    ["render.yaml", T("Render", "hosting", ["Heroku", "Fly.io"], "simple managed hosting for servers and databases")],
-    ["railway.json", T("Railway", "hosting", ["Render", "Fly.io"], "deploys from the repo with databases one click away")],
-    ["Procfile", T("Heroku", "hosting", ["Render", "Fly.io"], "push and it runs, no servers to manage")],
-    ["app.yaml", T("Google App Engine", "hosting", ["Cloud Run"], "managed hosting on Google Cloud")],
-    ["Dockerfile", T("Docker", "hosting", ["platform buildpacks", "bare server"], "the same container runs on a laptop and in production")],
-];
 // ---------------------------------------------------------------------------
 // Reading the project
+/** Files at the root that say where the project runs. */
+const HOSTING_FILES = ["vercel.json", "netlify.toml", "fly.toml", "render.yaml", "railway.json", "Procfile", "app.yaml", "Dockerfile"];
 const SKIP_DIRS = new Set([
     "node_modules", ".git", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".vercel", ".output", "coverage",
     "__pycache__", ".venv", "venv", "env", ".mypy_cache", ".pytest_cache", "target", "vendor", ".idea", ".vscode", "public", "static", ".cache",
@@ -296,158 +170,11 @@ function readManifest(root) {
         }
     }
     const rootFiles = new Set();
-    for (const [file] of HOSTING)
+    for (const file of HOSTING_FILES)
         if (existsSync(join(root, file)))
             rootFiles.add(file);
     return { deps, rootFiles, prismaProvider, prismaSchema, composeImages };
 }
-// ---------------------------------------------------------------------------
-// Git: when (and with what message) a choice came in. Commit messages often hold the real reason.
-function git(root, args) {
-    const res = spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 4000 });
-    return res.status === 0 ? res.stdout : "";
-}
-function firstCommit(root, pickaxe, file) {
-    const args = ["log", "--reverse", "--format=%h%x09%as%x09%s"];
-    if (pickaxe)
-        args.push(`-S${pickaxe}`);
-    else
-        args.push("--diff-filter=A");
-    const line = git(root, [...args, "--", file]).split("\n").find(Boolean);
-    if (!line)
-        return undefined;
-    const [hash, date, ...subject] = line.split("\t");
-    return { hash, date, subject: subject.join("\t").slice(0, 120) };
-}
-// ---------------------------------------------------------------------------
-// The map
-function buildNodes(root, man, sources, hasGit) {
-    const picked = new Map();
-    const extra = new Map();
-    for (const [names, tech] of CATALOGUE) {
-        const dep = names.find((n) => man.deps.has(n));
-        if (!dep)
-            continue;
-        if (!picked.has(tech.group))
-            picked.set(tech.group, { tech, dep, file: man.deps.get(dep) });
-        else if (picked.get(tech.group).tech.name !== tech.name)
-            (extra.get(tech.group) ?? extra.set(tech.group, []).get(tech.group)).push(tech.name);
-    }
-    // Prisma's schema names the real database.
-    const providerName = { postgresql: "pg", postgres: "pg", mysql: "mysql2", sqlite: "better-sqlite3", mongodb: "mongodb", cockroachdb: "pg", sqlserver: "" };
-    if (man.prismaProvider && !picked.has("db")) {
-        const dep = providerName[man.prismaProvider];
-        const entry = CATALOGUE.find(([names]) => dep && names.includes(dep));
-        if (entry)
-            picked.set("db", { tech: entry[1], dep: "", file: man.prismaSchema ?? "schema.prisma" });
-    }
-    if (picked.get("orm")?.tech.name === "Mongoose" && !picked.has("db")) {
-        const entry = CATALOGUE.find(([names]) => names.includes("mongodb"));
-        picked.set("db", { tech: entry[1], dep: "", file: picked.get("orm").file });
-    }
-    if (!picked.has("db")) {
-        const image = man.composeImages.find((i) => ["postgres", "mysql", "mongo", "mariadb"].includes(i));
-        const dep = image === "postgres" ? "pg" : image === "mongo" ? "mongodb" : image ? "mysql2" : "";
-        const entry = CATALOGUE.find(([names]) => dep && names.includes(dep));
-        if (entry)
-            picked.set("db", { tech: entry[1], dep: "", file: "docker-compose.yml" });
-    }
-    // Django brings its own ORM.
-    if (picked.get("api")?.tech.name === "Django" && !picked.has("orm")) {
-        picked.set("orm", { tech: T("Django ORM", "orm", ["SQLAlchemy", "raw SQL"], "models, queries and migrations included with Django"), dep: "", file: picked.get("api").file });
-    }
-    // Next.js serves the API too when the project has route handlers.
-    const nextApi = sources.some((s) => /(^|\/)(app\/api\/.*route|pages\/api\/)/.test(s.rel));
-    if (picked.get("ui")?.tech.name === "Next.js" && !picked.has("api") && nextApi) {
-        picked.set("api", { tech: T("Next.js route handlers", "api", ["a separate Express server"], "one project and one deploy for pages and API"), dep: "next", file: picked.get("ui").file });
-    }
-    const sveltekitApi = sources.some((s) => /\+server\.(t|j)s$/.test(s.rel));
-    if (picked.get("ui")?.tech.name === "SvelteKit" && !picked.has("api") && sveltekitApi) {
-        picked.set("api", { tech: T("SvelteKit endpoints", "api", ["a separate server"], "one project and one deploy for pages and API"), dep: "@sveltejs/kit", file: picked.get("ui").file });
-    }
-    for (const [file, tech] of HOSTING) {
-        if (man.rootFiles.has(file) && !picked.has("hosting"))
-            picked.set("hosting", { tech, dep: "", file });
-    }
-    const nodes = [];
-    const clientFiles = sources.filter((s) => s.side === "client").map((s) => s.rel);
-    const serverFiles = sources.filter((s) => s.side === "server").map((s) => s.rel);
-    const filesFor = (group) => {
-        if (group === "ui")
-            return clientFiles;
-        if (group === "api")
-            return serverFiles.filter((f) => /route|api|server|app\.|main\.|index\.|controller|handler/i.test(f));
-        if (group === "orm")
-            return [...new Set([...sources.filter((s) => /prisma\/schema\.prisma|schema\.(t|j)s|models?\//.test(s.rel)).map((s) => s.rel)])];
-        return [];
-    };
-    for (const [group, { tech, dep, file }] of picked) {
-        const g = GROUPS[group];
-        const files = filesFor(group);
-        const chips = Object.entries(CHIPS)
-            .filter(([pkg, [, grp]]) => grp === group && man.deps.has(pkg))
-            .map(([, [name]]) => name);
-        nodes.push({
-            id: group,
-            lane: g.lane,
-            label: group === "db" || group === "orm" || group === "api" || group === "ui" ? tech.name : tech.name,
-            role: g.role,
-            kind: g.kind,
-            tech: [...new Set([...(extra.get(group) ?? []), ...chips])].slice(0, 5),
-            files: files.slice(0, 8),
-            fileCount: files.length,
-            fork: {
-                question: g.question,
-                chosen: tech.name,
-                alternatives: tech.alts,
-                reason: tech.why,
-                status: "inferred",
-                source: "guess",
-                evidence: [{ where: dep ? `${file}: ${dep}` : file, commit: hasGit ? firstCommit(root, dep ? `"${dep}"` : undefined, file) : undefined }],
-            },
-        });
-    }
-    // A project with server code but no known framework still has a server.
-    if (!nodes.some((n) => n.lane === "server") && serverFiles.length) {
-        nodes.push({ id: "api", lane: "server", label: "Server", role: GROUPS.api.role, kind: "api", tech: [], files: serverFiles.slice(0, 8), fileCount: serverFiles.length });
-    }
-    if (!nodes.some((n) => n.lane === "client") && clientFiles.length) {
-        nodes.push({ id: "ui", lane: "client", label: "Pages", role: GROUPS.ui.role, kind: "ui", tech: [], files: clientFiles.slice(0, 8), fileCount: clientFiles.length });
-    }
-    return nodes;
-}
-function buildEdges(nodes) {
-    const has = (id) => nodes.some((n) => n.id === id);
-    const edges = [];
-    const add = (from, to) => has(from) && has(to) && edges.push({ from, to });
-    const serverEntry = has("api") ? "api" : undefined;
-    add("ui", "state");
-    if (serverEntry)
-        add(has("state") ? "state" : "ui", serverEntry);
-    add("api", "auth");
-    add("api", "realtime");
-    add("api", "logic");
-    const dataFrom = has("logic") ? "logic" : "api";
-    if (has("orm")) {
-        add(dataFrom, "orm");
-        add("orm", "db");
-    }
-    else
-        add(dataFrom, "db");
-    add(dataFrom, "cache");
-    for (const n of nodes)
-        if (n.lane === "outside" && n.kind !== "hosting")
-            add(dataFrom, n.id);
-    // A database used straight from the browser (Supabase, Firebase).
-    if (!serverEntry && has("db"))
-        add(has("state") ? "state" : "ui", "db");
-    if (!serverEntry)
-        for (const n of nodes)
-            if (n.lane === "outside" && n.kind !== "hosting")
-                add("ui", n.id);
-    return edges;
-}
-const METHODS = ["get", "post", "put", "patch", "delete"];
 function findRoutes(sources) {
     const routes = [];
     for (const s of sources) {
@@ -511,36 +238,6 @@ function applyMounts(routes, sources, byRel, aliases) {
         if (p)
             r.path = (p + (r.path === "/" ? "" : r.path)) || "/";
     }
-}
-/** Lines of the function or call that starts at `line` (1-based), by brace or indent balance. */
-function regionOf(s, line) {
-    const start = line - 1;
-    if (s.rel.endsWith(".py")) {
-        const indent = (l) => l.match(/^\s*/)[0].length;
-        let i = start;
-        while (i < s.lines.length && !/:\s*$/.test(s.lines[i]))
-            i++;
-        const base = indent(s.lines[start]);
-        let end = i + 1;
-        while (end < s.lines.length && (s.lines[end].trim() === "" || indent(s.lines[end]) > base))
-            end++;
-        return [start, Math.min(end, start + 80)];
-    }
-    let depth = 0;
-    let opened = false;
-    for (let i = start; i < s.lines.length && i < start + 120; i++) {
-        for (const ch of s.lines[i].replace(/(['"`])(?:\\.|(?!\1).)*\1/g, "").replace(/\/\/.*$/, "")) {
-            if (ch === "{" || ch === "(") {
-                depth++;
-                opened = true;
-            }
-            else if (ch === "}" || ch === ")")
-                depth--;
-        }
-        if (opened && depth <= 0)
-            return [start, i + 1];
-    }
-    return [start, Math.min(s.lines.length, start + 60)];
 }
 /** Map local names to the files they are imported from. */
 function importsOf(s, byRel, aliases) {
@@ -611,72 +308,6 @@ function importsOf(s, byRel, aliases) {
     }
     return out;
 }
-function definitionLine(s, name) {
-    if (name === "default") {
-        const i = s.lines.findIndex((l) => /export\s+default/.test(l));
-        return i >= 0 ? i + 1 : undefined;
-    }
-    const n = name.replace(/[$]/g, "\\$");
-    const re = new RegExp(`(?:function\\s*\\*?\\s*${n}\\s*\\(|(?:const|let|var)\\s+${n}\\s*=|^\\s*(?:async\\s+)?def\\s+${n}\\s*\\(|^\\s*(?:public|private|protected|static|async|\\s)*${n}\\s*\\([^)]*\\)\\s*[:{]|^\\s*${n}\\s*:\\s*(?:async\\s*)?(?:function|\\())`);
-    const i = s.lines.findIndex((l) => re.test(l));
-    return i >= 0 ? i + 1 : undefined;
-}
-/** Recognise database, cache, auth and outside calls on a line. */
-function touches(text, nodes) {
-    const label = (id) => nodes.find((n) => n.id === id)?.label;
-    const db = label("db") ?? "the database";
-    const orm = label("orm");
-    const verb = (op) => /create|insert|save|add|upsert|set|push/i.test(op) ? "writes to" : /update|patch/i.test(op) ? "updates" : /delete|remove|destroy/i.test(op) ? "deletes from" : "reads from";
-    let m;
-    if ((m = text.match(/\b(?:prisma|db|tx|client)\.(\w+)\.(findMany|findUnique|findFirst|create|createMany|update|updateMany|upsert|delete|deleteMany|count|aggregate)\s*\(/))) {
-        return { node: nodes.some((n) => n.id === "orm") ? "orm" : "db", line: 0, say: `${orm ?? "It"} ${verb(m[2])} the ${m[1]} table in ${db}.` };
-    }
-    if ((m = text.match(/\b(?:db|tx)\s*\.\s*(select|insert|update|delete)\s*\(/)) || (m = text.match(/\b(?:db|tx)\.query\.(\w+)\.(findMany|findFirst)/))) {
-        return { node: nodes.some((n) => n.id === "orm") ? "orm" : "db", line: 0, say: `${orm ?? "The code"} ${verb(m[1])} ${db}.` };
-    }
-    if ((m = text.match(/\b([A-Z]\w+)\.(find|findOne|findById|create|insertMany|updateOne|updateMany|findByIdAndUpdate|findOneAndUpdate|deleteOne|findByIdAndDelete|aggregate|countDocuments|findAll|findByPk|bulkCreate|destroy)\s*\(/))) {
-        if (!/^(Object|Array|Promise|Math|JSON|Date|Number|String|Reflect|Response|NextResponse|URL)$/.test(m[1])) {
-            return { node: nodes.some((n) => n.id === "orm") ? "orm" : "db", line: 0, say: `The ${m[1]} model ${verb(m[2])} ${db}.` };
-        }
-    }
-    if ((m = text.match(/\.(save|remove)\(\s*\)/)) && nodes.some((n) => n.id === "orm"))
-        return { node: "orm", line: 0, say: `${orm} ${verb(m[1])} ${db}.` };
-    if ((m = text.match(/\b(?:pool|client|conn|connection|db|sql|knex|cursor)\s*\.\s*(query|execute|exec|run|all|get|prepare)\s*\(\s*['"`]?\s*(SELECT|INSERT|UPDATE|DELETE)?/i)) && !/req\.|res\.|params|headers/.test(text)) {
-        return { node: nodes.some((n) => n.id === "orm") ? "orm" : "db", line: 0, say: `It runs a SQL query on ${db}.` };
-    }
-    if ((m = text.match(/\bsql`\s*(SELECT|INSERT|UPDATE|DELETE)/i)))
-        return { node: "db", line: 0, say: `It runs a SQL query on ${db}.` };
-    if ((m = text.match(/\bsupabase\s*\.\s*from\(\s*['"](\w+)['"]\s*\)\s*\.?\s*(select|insert|update|upsert|delete)?/))) {
-        return { node: "db", line: 0, say: `Supabase ${verb(m[2] ?? "select")} the ${m[1]} table.` };
-    }
-    if ((m = text.match(/\b(?:collection|doc)\(\s*\w*\s*,?\s*['"](\w+)['"]/)) && /firestore|db/.test(text))
-        return { node: "db", line: 0, say: `It uses the ${m[1]} collection in ${db}.` };
-    if ((m = text.match(/\b(?:session|db\.session)\.(add|query|execute|commit|get|delete|scalars)\(/)))
-        return { node: nodes.some((n) => n.id === "orm") ? "orm" : "db", line: 0, say: `${orm ?? "SQLAlchemy"} ${verb(m[1])} ${db}.` };
-    if ((m = text.match(/\b(\w+)\.objects\.(filter|get|create|all|update|delete|exclude)\(/)))
-        return { node: "orm", line: 0, say: `The ${m[1]} model ${verb(m[2])} ${db}.` };
-    if ((m = text.match(/\b(?:redis|cache|kv)\s*\.\s*(get|set|setex|incr|del|hget|hset|expire)\s*\(/i)))
-        return { node: "cache", line: 0, say: `It ${m[1].toLowerCase().startsWith("get") ? "checks" : "updates"} the cache in ${label("cache") ?? "Redis"}.` };
-    if ((m = text.match(/\b\w*[qQ]ueue\s*\.\s*add\s*\(/)))
-        return { node: "cache", line: 0, say: "It puts a job on the queue to finish later." };
-    if (/\bstripe\s*\.\s*\w+/.test(text))
-        return { node: "payments", line: 0, say: "It asks Stripe to handle the payment." };
-    if (/\b(openai|anthropic|client)\s*\.\s*(chat|messages|responses|completions)\b|\b(generateText|streamText)\s*\(/.test(text))
-        return { node: "ai", line: 0, say: `It asks ${label("ai") ?? "the AI model"} for an answer.` };
-    if (/\b(resend\.emails\.send|sgMail\.send|sendMail)\s*\(/.test(text))
-        return { node: "email", line: 0, say: "It sends an email." };
-    if (/\b(PutObjectCommand|GetObjectCommand|uploader\.upload|put)\s*\(/.test(text) && /s3|cloudinary|blob/i.test(text))
-        return { node: "files", line: 0, say: "It stores the file." };
-    if ((m = text.match(/\b(getServerSession|getSession|auth|currentUser|getAuth|verifyToken|requireAuth|requireUser|authenticate|getUser|jwt\.verify|verify)\s*\(/))) {
-        return { node: "auth", line: 0, say: `It checks who is calling first (${m[1]}).` };
-    }
-    if ((m = text.match(/\bio\s*\.\s*(to|emit)\s*\(|\bsocket\.emit\(|\bpusher\.trigger\(/)))
-        return { node: "realtime", line: 0, say: "It pushes the change to open pages." };
-    return undefined;
-}
-const short = (rel) => rel.split("/").slice(-2).join("/");
-const an = (word) => ((/^[aeiou]/i.test(word) && !/^(Uni|Use)/.test(word)) || /^[FHLMNRSX][A-Z]/.test(word) ? "an" : "a");
-const server = (label) => (/server|handlers|endpoints/i.test(label) ? label : `${label} server`);
 export function snippet(s, line) {
     const start = Math.max(1, line - 2);
     const lines = s.lines.slice(start - 1, start + 5).map((l) => (l.length > 110 ? l.slice(0, 109) + "…" : l).replace(/\t/g, "  "));
@@ -684,178 +315,20 @@ export function snippet(s, line) {
     const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
     return { start, lines: lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)) };
 }
-function routeRegex(path) {
-    const parts = path
-        .replace(/\/+$/, "")
-        .split("/")
-        .map((seg) => (/^[:{\[]|^\*/.test(seg) ? "(?:[^'\"`/?]+|\\$\\{[^}]+\\})" : seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    return new RegExp(`['"\`](?:https?://[^'"\`/]+)?(?:\\$\\{[^}]+\\})?${parts.join("/")}/?(?:[?'"\`]|\\$\\{)`);
-}
-function traceFlow(route, sources, nodes, byRel, aliases) {
-    const steps = [];
-    const has = (id) => nodes.some((n) => n.id === id);
-    const push = (node, s, line, say) => {
-        if (!has(node) || steps.length >= 16)
-            return;
-        const last = steps[steps.length - 1];
-        if (last && last.node === node && last.file === s.rel && !/answer|shows/.test(say))
-            return;
-        steps.push({ node, file: s.rel, line, say, code: snippet(s, line) });
-    };
-    // 1. Who calls it: a fetch in the client code.
-    const re = routeRegex(route.path);
-    const caller = sources
-        .filter((s) => s.side === "client")
-        .flatMap((s) => s.lines.map((l, i) => ({ s, l, i })))
-        .find(({ l }) => re.test(l) && /fetch|axios|ky|api|useSWR|useQuery|useFetch|\$fetch|action=|href=|post|get|put|delete|patch/i.test(l));
-    if (caller) {
-        const page = basename(caller.s.rel).replace(/\.\w+$/, "");
-        push("ui", caller.s, caller.i + 1, `${page === "page" || page === "index" ? `The ${dirname(caller.s.rel).split("/").pop()} page` : `\`${page}\``} sends ${route.method} ${route.path}.`);
-        const viaState = caller.s.lines.slice(Math.max(0, caller.i - 4), caller.i + 1).join("\n").match(/useSWR|useQuery|useMutation|useFetch|createQuery|createMutation/);
-        if (viaState && has("state"))
-            push("state", caller.s, caller.i + 1, `${nodes.find((n) => n.id === "state").label} makes the call and caches the answer.`);
-    }
-    // 2. The server receives it.
-    const apiLabel = nodes.find((n) => n.id === "api")?.label ?? "The server";
-    push("api", route.file, route.line, `${apiLabel} receives ${route.method} ${route.path} in \`${short(route.file.rel)}\`.`);
-    // 3. Follow the code: middleware, handler, the functions it calls, and what they touch.
-    const seen = new Set();
-    let response;
-    const visit = (s, from, to, depth) => {
-        const imports = importsOf(s, byRel, aliases);
-        for (let i = from; i < to && steps.length < 14; i++) {
-            const text = s.lines[i];
-            if (/^\s*(\/\/|#|\*)/.test(text))
-                continue;
-            const hit = touches(text, nodes);
-            if (hit) {
-                const before = steps.length;
-                if (hit.node === "orm") {
-                    push("orm", s, i + 1, hit.say);
-                    if (has("db"))
-                        push("db", s, i + 1, `${nodes.find((n) => n.id === "db").label} ${/reads/.test(hit.say) ? "finds the rows and returns them" : "saves the change"}.`);
-                }
-                else
-                    push(hit.node, s, i + 1, hit.say);
-                if (steps.length > before)
-                    continue;
-            }
-            if ((!response || (s === route.file && response.s !== route.file)) && /\b(res\.(json|send|status|render|redirect)|NextResponse\.(json|redirect)|Response\.json|return\s+(json|jsonify|Response|JSONResponse|c\.json|ctx\.body|{)|reply\.send|c\.JSON|jsonify\()/.test(text)) {
-                response = { s, line: i + 1 };
-            }
-            if (depth >= 3)
-                continue;
-            for (const m of text.matchAll(/\b([A-Za-z_$][\w$]*)(?:\.([A-Za-z_$][\w$]*))?\s*\(/g)) {
-                const imp = imports.get(m[1]);
-                if (!imp || imp.file.side !== "server" || imp.file === s)
-                    continue;
-                const name = imp.name === "*" || imp.name === "default" ? (m[2] ?? imp.name) : imp.name;
-                const key = `${imp.file.rel}#${name}`;
-                if (seen.has(key))
-                    continue;
-                seen.add(key);
-                const line = definitionLine(imp.file, name);
-                if (!line)
-                    continue;
-                const isAuth = /auth|session|guard|protect|login|token|verify|user/i.test(name) && has("auth");
-                const target = isAuth ? "auth" : has("logic") ? "logic" : "api";
-                push(target, imp.file, line, isAuth ? `\`${name}\` checks who is calling.` : `It calls \`${name}()\` in \`${short(imp.file.rel)}\`.`);
-                const [a, b] = regionOf(imp.file, line);
-                visit(imp.file, a, b, depth + 1);
-            }
-        }
-    };
-    // Middleware and handlers named in the route definition (router.post("/x", requireAuth, create)).
-    const local = importsOf(route.file, byRel, aliases);
-    for (const name of route.names) {
-        const imp = local.get(name.split(".")[0]);
-        const file = imp?.file ?? route.file;
-        const fn = imp ? (imp.name === "*" || imp.name === "default" ? name.split(".")[1] ?? imp.name : imp.name) : name;
-        const line = definitionLine(file, fn);
-        if (!line)
-            continue;
-        seen.add(`${file.rel}#${fn}`);
-        const isAuth = /auth|session|guard|protect|login|token|verify|user/i.test(fn) && has("auth");
-        if (isAuth)
-            push("auth", file, line, `\`${fn}\` checks who is calling first.`);
-        else if (file !== route.file)
-            push(has("logic") ? "logic" : "api", file, line, `The work happens in \`${fn}()\` in \`${short(file.rel)}\`.`);
-        const [a, b] = regionOf(file, line);
-        visit(file, a, b, 1);
-    }
-    const [a, b] = regionOf(route.file, route.line);
-    visit(route.file, a, b, 0);
-    // 4. The answer goes back.
-    const apiNode = has("api") ? "api" : undefined;
-    if (apiNode && steps.length > 1) {
-        const r = response ?? { s: route.file, line: route.line };
-        push(apiNode, r.s, r.line, "The server sends the answer back.");
-    }
-    if (caller && steps.length > 2) {
-        const shown = caller.s.lines.findIndex((l, i) => i > caller.i && /\{[^}]*\b(data|result|order|items)\b/.test(l) && /</.test(l));
-        push("ui", caller.s, (shown >= 0 ? shown : caller.i) + 1, "The page shows the result.");
-    }
-    return { id: `${route.method} ${route.path}`, method: route.method, path: route.path, title: `${route.method} ${route.path}`, steps };
-}
-function pickFlows(sources, nodes, root) {
-    const byRel = new Map(sources.map((s) => [s.rel.replace(/\.(m|c)?(t|j)sx?$|\.py$/, "").replace(/\/index$/, "/index"), s]));
-    for (const s of sources)
-        byRel.set(s.rel, s);
-    // Path aliases: "@/x" → src/x or ./x (tsconfig paths)
-    const aliases = ["src", "", "app"].filter((a) => existsSync(join(root, a)));
-    const routes = findRoutes(sources);
-    applyMounts(routes, sources, byRel, aliases);
-    const flows = routes.map((r) => traceFlow(r, sources, nodes, byRel, aliases));
-    const score = (f) => new Set(f.steps.map((s) => s.node)).size * 3 +
-        (f.steps[0]?.node === "ui" ? 4 : 0) +
-        (f.steps.some((s) => s.node === "db" || s.node === "orm") ? 4 : 0) +
-        (f.method !== "GET" ? 1 : 0) -
-        (/health|ping|status|metrics|webhook|cron|auth\/|login|logout|signup|callback/i.test(f.path) ? 6 : 0);
-    const best = [];
-    for (const f of flows.sort((x, y) => score(y) - score(x))) {
-        if (f.steps.length < 2 || best.some((b) => b.id === f.id))
-            continue;
-        best.push(f);
-        if (best.length === 4)
-            break;
-    }
-    return best;
-}
-// ---------------------------------------------------------------------------
-function summarize(name, nodes) {
-    const get = (id) => nodes.find((n) => n.id === id)?.label;
-    const ui = get("ui");
-    const api = get("api");
-    const db = get("db");
-    const orm = get("orm");
-    const host = get("hosting");
-    const parts = [];
-    if (ui && api && !api.startsWith(ui))
-        parts.push(`${an(ui)} ${ui} front end talking to ${an(api)} ${server(api)}`);
-    else if (ui)
-        parts.push(`${an(ui)} ${ui} app`);
-    else if (api === "Server")
-        parts.push("server-side code");
-    else if (api)
-        parts.push(`${an(api)} ${server(api)}`);
-    else
-        parts.push("a project");
-    if (db)
-        parts.push(`that keeps its data in ${db}${orm && orm !== db ? ` through ${orm}` : ""}`);
-    const outside = nodes.filter((n) => n.lane === "outside" && n.kind !== "hosting").map((n) => n.label);
-    if (outside.length)
-        parts.push(`and uses ${outside.join(", ").replace(/, ([^,]*)$/, " and $1")}`);
-    const sentence = parts.join(" ");
-    return `${name} is ${sentence}${host ? `, running on ${host}` : ""}.`;
-}
 /**
- * The model behind `forkpoint explain`: the map your AI built (forkpoint_explain) when there is one,
- * else a quick static scan. Pass a Store to mix in recorded decisions and reasons the user confirmed.
+ * The model behind `forkpoint explain`: the map your AI built with forkpoint_explain. Until there is one,
+ * an empty map with the plain facts Forkpoint found. Pass a Store to mix in recorded decisions and
+ * reasons the user confirmed.
  */
 export function explain(rootDir, store) {
     const root = resolve(rootDir);
+    const name = store?.displayName ?? basename(root);
     const saved = store?.explainMap();
-    const model = saved ? fromAiMap(root, saved, store?.displayName ?? basename(root)) : scan(root, store);
+    if (!saved) {
+        const facts = collectFacts(root);
+        return { version: 1, source: "none", project: { name, root }, summary: "", nodes: [], groups: [], edges: [], flows: [], scanned: facts.files, facts, generatedAt: new Date().toISOString() };
+    }
+    const model = fromAiMap(root, saved, name);
     applyReasons(model.nodes, store);
     return model;
 }
@@ -877,48 +350,16 @@ function applyReasons(nodes, store) {
             n.fork = { ...n.fork, reason: note.reason, status: "confirmed" };
     }
 }
-/** Quick static scan: packages, configs, routes and imports. */
-function scan(rootDir, store) {
-    const root = resolve(rootDir);
-    const sources = readSources(root);
-    const man = readManifest(root);
-    const hasGit = findGitRoot(root) !== undefined;
-    const nodes = buildNodes(root, man, sources.filter((s) => s.side !== "test"), hasGit);
-    const code = sources.filter((s) => s.side === "client" || s.side === "server");
-    let flows = pickFlows(code, nodes, root);
-    // Server files the flow passes through that aren't routes: "your logic".
-    const logicFiles = new Set(flows.flatMap((f) => f.steps.filter((s) => s.node === "api").map((s) => s.file)));
-    const wantLogic = flows.some((f) => f.steps.some((s, i) => s.node === "api" && i > 0 && f.steps[i - 1].node === "api" && s.file !== f.steps[i - 1].file));
-    const serviceFiles = code.filter((s) => s.side === "server" && /(^|\/)(services?|lib|domain|use-?cases|actions)\//.test(s.rel)).map((s) => s.rel);
-    if ((serviceFiles.length || wantLogic) && nodes.some((n) => n.id === "api")) {
-        nodes.push({ id: "logic", lane: "server", label: "Your logic", role: GROUPS.logic.role, kind: "logic", tech: [], files: serviceFiles.slice(0, 8), fileCount: serviceFiles.length });
-        flows = pickFlows(code, nodes, root);
-    }
-    void logicFiles;
-    // Fill node file lists from the flows, so every node shows the files a request really touches.
-    for (const n of nodes) {
-        const touched = [...new Set(flows.flatMap((f) => f.steps.filter((s) => s.node === n.id).map((s) => s.file)))];
-        n.files = [...new Set([...touched, ...n.files])].slice(0, 8);
-        n.fileCount = Math.max(n.fileCount, n.files.length);
-    }
-    const ordered = nodes.sort((a, b) => LANES.indexOf(a.lane) - LANES.indexOf(b.lane) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
-    const name = store?.displayName ?? basename(root);
-    return {
-        version: 1,
-        source: "scan",
-        project: { name, root },
-        summary: summarize(name, ordered),
-        nodes: ordered,
-        groups: [],
-        edges: buildEdges(ordered),
-        flows,
-        scanned: sources.length,
-        generatedAt: new Date().toISOString(),
-    };
-}
-const ORDER = ["ui", "state", "api", "auth", "logic", "realtime", "orm", "db", "cache", "payments", "ai", "email", "files", "hosting"];
 /** A plain-text version for the MCP tool and `forkpoint explain --text`. */
 export function explainText(m) {
+    if (m.source === "none") {
+        const f = m.facts;
+        return [
+            `${m.project.name} has no map yet.`,
+            `Ask the AI assistant in your editor: "${ASK_AI}". It reads the code and sends Forkpoint the map.`,
+            f ? `Forkpoint found ${plural(f.files, "code file")}, ${plural(f.packages.length, "package")} and ${plural(f.routes.length, "HTTP route")} to start it from.` : "",
+        ].filter(Boolean).join("\n");
+    }
     const out = [m.summary, "", "Parts and the decision behind each (inferred = guessed from the code; confirm with the user):"];
     for (const lane of LANES) {
         const ns = m.nodes.filter((n) => n.lane === lane);
@@ -935,12 +376,14 @@ export function explainText(m) {
         f.steps.forEach((s, i) => out.push(`  ${i + 1}. ${s.say} (${s.file}:${s.line})`));
     }
     if (!m.flows.length)
-        out.push("", "No request flow found (no HTTP routes detected).");
+        out.push("", "The map has no request flow.");
     return out.join("\n");
 }
-/** What a quick scan sees, for the AI to start from when it builds the real map. */
-export function scanFacts(rootDir) {
-    const root = resolve(rootDir);
+/** What the user types to their AI to get a map. */
+export const ASK_AI = "Map this project with Forkpoint";
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** Code files outside tests, packages, and HTTP routes with router prefixes joined in. */
+function readFacts(root) {
     const sources = readSources(root).filter((s) => s.side !== "test");
     const man = readManifest(root);
     const byRel = new Map(sources.map((s) => [s.rel.replace(/\.(m|c)?(t|j)sx?$|\.py$/, ""), s]));
@@ -949,6 +392,20 @@ export function scanFacts(rootDir) {
     const aliases = ["src", "", "app"].filter((a) => existsSync(join(root, a)));
     const routes = findRoutes(sources);
     applyMounts(routes, sources, byRel, aliases);
+    return { sources, man, routes };
+}
+function collectFacts(root) {
+    const { sources, man, routes } = readFacts(root);
+    return {
+        files: sources.length,
+        packages: [...man.deps.keys()].slice(0, 200),
+        routes: routes.slice(0, 100).map((r) => ({ method: r.method, path: r.path, file: r.file.rel, line: r.line })),
+    };
+}
+/** The facts as text, for the AI to start from when it builds the map. */
+export function scanFacts(rootDir) {
+    const root = resolve(rootDir);
+    const { sources, man, routes } = readFacts(root);
     const dirs = new Map();
     for (const s of sources) {
         const d = dirname(s.rel);

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { startDashboard } from "./dashboard.js";
 import { doctor } from "./doctor.js";
-import { explain, explainText } from "./explain.js";
+import { ASK_AI, explain, explainText } from "./explain.js";
 import { aiMapSchema, checkMap, headCommit } from "./explain-map.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, isUnsafeProjectDir, listProjects, MODES, readConfig, writeConfig } from "./home.js";
@@ -175,7 +175,7 @@ async function main() {
             const page = `${url}/explain`;
             console.log(`How ${store.displayName} works: ${page}\nPress Ctrl+C to stop.`);
             if (!store.explainMap())
-                console.log(`\nThis is a quick scan. For the full map, ask your AI assistant: "Map this project with Forkpoint".`);
+                console.log(`\nNot mapped yet. Ask the AI assistant in your editor: "${ASK_AI}". The page updates by itself.`);
             if (!args.includes("--no-open"))
                 openInBrowser(page);
             return;
