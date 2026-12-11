@@ -109,7 +109,7 @@ or the folder it was started in (never your home or a system folder).
 | `forkpoint remove` | Unregister from every tool. Journals are kept |
 | `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
 | `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
-| `forkpoint explain` | Open the walkthrough of the project you're in: the map your AI made (or a quick scan), with requests played through your files. `--root DIR` (a subfolder such as `backend/` is mapped on its own), `--port`, `--no-open`, `--text` or `--json` to print it, `--map FILE` to load a map |
+| `forkpoint explain` | Open the walkthrough of the project you're in: the map your AI made, with requests played through your files. `--root DIR` (a subfolder such as `backend/` is mapped on its own), `--port`, `--no-open`, `--text` or `--json` to print it, `--map FILE` to load a map |
 | `forkpoint export` | Write `DECISIONS.md` into the project. `--viva` writes a viva pack, `--out FILE` |
 | `forkpoint log` | Print the project's decisions |
 | `forkpoint scenario` | Show the next consequence scenario |
@@ -168,8 +168,9 @@ One screen answers the two questions interviewers ask most:
 **Save as image** exports the sheet with the numbered path. The page says when the map was made and how many
 commits have landed since, so you know when to ask your AI to map it again.
 
-Without an AI map, `forkpoint explain` shows a quick static scan (packages, configs, and JavaScript, TypeScript
-and Python routes) and says so. `forkpoint explain --map map.json` loads a map from any AI chat, in the
+Until your AI has mapped the project, the page shows one step, the sentence to paste into your AI chat, and
+turns into the map by itself once the AI sends it. Forkpoint doesn't guess a map on its own: it only collects
+plain facts (folders, packages and HTTP routes) to give your AI a head start. `forkpoint explain --map map.json` loads a map from any AI chat, in the
 `forkpoint_explain` format. Nothing is run and nothing leaves your machine.
 
 ## MCP tools
@@ -182,7 +183,7 @@ the essentials, so nothing is written into your project. Four small tools, short
 | `forkpoint_plan` | At the start of a task: the batch of decisions (max 4, max 3 options, one line each). The server drops ones already decided and ones on topics you know, and returns the block to show |
 | `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, or link files to a decision |
 | `forkpoint_check` | `quiz`, `scenario`, `defend`, `recap`, `mode` |
-| `forkpoint_explain` | For a project you already built. Without `map`: what to read and what a quick scan found. With `map` (parts, decisions, groups, edges, flows): checks it against the files, saves it and returns the walkthrough link |
+| `forkpoint_explain` | For a project you already built. Without `map`: what to read and the facts Forkpoint found (folders, packages, routes). With `map` (parts, decisions, groups, edges, flows): checks it against the files, saves it and returns the walkthrough link |
 
 ## Development
 

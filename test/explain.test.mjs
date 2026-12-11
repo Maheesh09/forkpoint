@@ -42,100 +42,6 @@ function shop() {
 
 const byId = (m, id) => m.nodes.find((n) => n.id === id);
 
-test("explain: map of parts, each with the decision behind it", () => {
-  sandbox();
-  const m = explain(shop());
-  assert.deepEqual(
-    m.nodes.map((n) => n.id),
-    ["ui", "state", "api", "auth", "logic", "orm", "db", "cache", "payments", "hosting"],
-  );
-  assert.equal(byId(m, "ui").fork.chosen, "React");
-  assert.equal(byId(m, "api").fork.chosen, "Express");
-  assert.equal(byId(m, "db").fork.chosen, "PostgreSQL", "read from the Prisma schema");
-  assert.equal(byId(m, "db").fork.evidence[0].where, "server/prisma/schema.prisma");
-  assert.equal(byId(m, "orm").fork.status, "inferred");
-  assert.deepEqual(byId(m, "orm").fork.alternatives, ["Drizzle", "raw SQL"]);
-  assert.match(byId(m, "api").fork.evidence[0].commit.subject, /express with prisma/, "git says when the choice came in");
-  assert.equal(byId(m, "hosting").fork.chosen, "Render");
-  assert.ok(byId(m, "ui").tech.includes("Tailwind"));
-  assert.ok(m.edges.some((e) => e.from === "orm" && e.to === "db"));
-  assert.match(m.summary, /React front end talking to an Express server .* PostgreSQL through Prisma/);
-});
-
-test("explain: traces one real request from the page to the database and back", () => {
-  sandbox();
-  const m = explain(shop());
-  const flow = m.flows[0];
-  assert.equal(flow.title, "POST /api/orders", "the router's mount prefix is joined, and the richest flow comes first");
-  const path = flow.steps.map((s) => s.node);
-  assert.deepEqual(path, ["ui", "state", "api", "auth", "logic", "logic", "cache", "orm", "db", "payments", "orm", "db", "api", "ui"]);
-  const first = flow.steps[0];
-  assert.equal(first.file, "web/src/pages/Checkout.tsx");
-  assert.match(first.code.lines.join("\n"), /fetch\("\/api\/orders"/);
-  const write = flow.steps[10];
-  assert.equal(write.file, "server/src/services/orders.ts");
-  assert.match(write.say, /writes to the order table/);
-  assert.ok(m.flows.some((f) => f.title === "GET /api/products"));
-  assert.ok(!m.flows.some((f) => f.path === "/health"), "health checks are not worth playing");
-  assert.match(explainText(m), /1\. `Checkout` sends POST \/api\/orders\./);
-});
-
-test("explain: Next.js route handlers and FastAPI", () => {
-  sandbox();
-  const next = write(tmp(), {
-    "package.json": JSON.stringify({ dependencies: { next: "15", react: "19", "@prisma/client": "6", "next-auth": "5" }, devDependencies: { prisma: "6" } }),
-    "prisma/schema.prisma": 'datasource db {\n  provider = "sqlite"\n  url = "file:dev.db"\n}\n',
-    "vercel.json": "{}",
-    "src/lib/db.ts": 'import { PrismaClient } from "@prisma/client";\nexport const prisma = new PrismaClient();\n',
-    "src/app/api/todos/route.ts":
-      'import { prisma } from "@/lib/db";\nimport { NextResponse } from "next/server";\n\nexport async function POST(req: Request) {\n  const body = await req.json();\n  const todo = await prisma.todo.create({ data: body });\n  return NextResponse.json(todo);\n}\n',
-    "src/app/page.tsx":
-      '"use client";\nexport default function Home() {\n  const add = () => fetch("/api/todos", { method: "POST", body: "{}" });\n  return <button onClick={add}>Add</button>;\n}\n',
-  });
-  const m = explain(next);
-  assert.equal(byId(m, "api").label, "Next.js route handlers");
-  assert.equal(byId(m, "db").fork.chosen, "SQLite");
-  assert.equal(byId(m, "auth").fork.chosen, "Auth.js");
-  assert.equal(byId(m, "hosting").fork.chosen, "Vercel");
-  assert.equal(m.flows[0].title, "POST /api/todos");
-  assert.deepEqual(m.flows[0].steps.map((s) => s.node), ["ui", "api", "orm", "db", "api", "ui"]);
-
-  const py = write(tmp(), {
-    "requirements.txt": "fastapi==0.115\nsqlalchemy>=2\npsycopg2-binary\n",
-    "app/main.py":
-      'from fastapi import FastAPI\nfrom app.db import session\n\napp = FastAPI()\n\n@app.post("/items")\ndef create_item(name: str):\n    item = Item(name=name)\n    session.add(item)\n    session.commit()\n    return item\n',
-    "app/db.py": "session = None\n",
-  });
-  const p = explain(py);
-  assert.equal(byId(p, "api").fork.chosen, "FastAPI");
-  assert.equal(byId(p, "db").fork.chosen, "PostgreSQL");
-  assert.equal(p.flows[0].title, "POST /items");
-  assert.deepEqual(p.flows[0].steps.map((s) => s.node).slice(0, 3), ["api", "orm", "db"]);
-});
-
-test("explain: a project with nothing recognisable gives an empty map, not an error", () => {
-  sandbox();
-  const m = explain(write(tmp(), { "notes.txt": "hello" }));
-  assert.equal(m.nodes.length, 0);
-  assert.equal(m.flows.length, 0);
-});
-
-test("explain: confirmed reasons and decisions recorded with Forkpoint replace the guesses", () => {
-  sandbox();
-  const root = shop();
-  const store = new Store(root);
-  const d = store.open({ title: "Which database?", category: "database", options: [{ name: "PostgreSQL", tradeoff: "a" }, { name: "MongoDB", tradeoff: "b" }], keywords: [] });
-  store.resolve(d.id, { chosen: "PostgreSQL", reason: "orders and stock need transactions", skipped: false });
-  store.setExplainNote("orm", "I wanted typed queries");
-  const m = explain(root, store);
-  assert.equal(byId(m, "db").fork.status, "decided");
-  assert.equal(byId(m, "db").fork.reason, "orders and stock need transactions");
-  assert.deepEqual(byId(m, "db").fork.alternatives, ["MongoDB"]);
-  assert.equal(byId(m, "orm").fork.status, "confirmed");
-  assert.equal(byId(m, "orm").fork.reason, "I wanted typed queries");
-  assert.equal(byId(m, "api").fork.status, "inferred");
-});
-
 function call(port, method, path, { headers = {}, body } = {}) {
   return new Promise((resolveRes, reject) => {
     const req = request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...headers } }, (res) => {
@@ -148,36 +54,6 @@ function call(port, method, path, { headers = {}, body } = {}) {
     req.end();
   });
 }
-
-test("explain page and API: serves the walkthrough, saves reasons, rejects bad input", async () => {
-  sandbox();
-  const root = shop();
-  const { url, server } = await startDashboard({ port: 0, explainRoot: root });
-  const port = Number(new URL(url).port);
-  const w = { "x-forkpoint": "1", "content-type": "application/json" };
-  try {
-    const page = await call(port, "GET", "/explain");
-    assert.equal(page.status, 200);
-    assert.match(page.json, /How it works/);
-    const model = await call(port, "GET", "/api/explain");
-    assert.equal(model.json.flows[0].title, "POST /api/orders");
-
-    assert.equal((await call(port, "POST", "/api/explain/note", { body: { node: "db", reason: "x" } })).status, 403, "writes need the custom header");
-    assert.equal((await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "../x", reason: "x" } })).status, 400);
-    assert.equal((await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "db", reason: "y".repeat(601) } })).status, 400);
-    const saved = await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "db", reason: "joins between orders and products" } });
-    assert.equal(saved.json.db.reason, "joins between orders and products");
-    const after = await call(port, "GET", "/api/explain");
-    assert.equal(after.json.nodes.find((n) => n.id === "db").fork.status, "confirmed");
-    // Saved per project, so the project shows up by id too.
-    const id = new Store(root).project.id;
-    assert.equal((await call(port, "GET", `/api/explain?project=${id}`)).json.nodes.find((n) => n.id === "db").fork.status, "confirmed");
-    await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "db", reason: "" } });
-    assert.equal((await call(port, "GET", "/api/explain")).json.nodes.find((n) => n.id === "db").fork.status, "inferred", "an empty reason goes back to the guess");
-  } finally {
-    server.close();
-  }
-});
 
 // ---------------------------------------------------------------------------
 // The map your AI builds
@@ -286,8 +162,9 @@ test("a subfolder of a repo is explained on its own; decisions stay with the rep
   assert.equal(new Store(whole.project, "server/package.json").focus, "", "a focus must be a folder");
 
   const m = explain(server.focusDir, server);
-  assert.ok(!m.nodes.some((n) => n.lane === "client"), "the React front end in web/ is not part of server/");
-  assert.ok(m.nodes.some((n) => n.id === "api"));
+  assert.ok(!m.facts.packages.includes("react"), "the React front end in web/ is not part of server/");
+  assert.ok(m.facts.packages.includes("express"));
+  assert.match(explainText(m), new RegExp(`${whole.project.name}/server has no map yet`));
 
   // Maps are saved per folder, so mapping server/ doesn't replace the whole project's map.
   const { map } = checkMap(server.focusDir, aiMapSchema.parse({ summary: "The API on its own", nodes: [{ id: "api", label: "API", lane: "server", kind: "route", role: "Routes", files: ["src/routes/orders.ts"] }], edges: [], flows: [] }));
@@ -311,5 +188,131 @@ test("a subfolder of a repo is explained on its own; decisions stay with the rep
     assert.equal((await res.json()).summary, "The API on its own");
   } finally {
     http.close();
+  }
+});
+
+test("explain: without your AI's map there is no guessed map, only plain facts", () => {
+  sandbox();
+  const root = shop();
+  const m = explain(root, new Store(root));
+  assert.equal(m.source, "none");
+  assert.equal(m.nodes.length, 0, "Forkpoint does not guess parts or decisions");
+  assert.equal(m.flows.length, 0);
+  assert.ok(m.facts.files >= 10);
+  for (const pkg of ["express", "react", "@prisma/client", "stripe"]) assert.ok(m.facts.packages.includes(pkg), pkg);
+  assert.ok(m.facts.routes.some((r) => r.method === "POST" && r.path === "/api/orders" && r.file === "server/src/routes/orders.ts"), "the router's mount prefix is joined");
+  const text = explainText(m);
+  assert.match(text, /has no map yet/);
+  assert.match(text, /Map this project with Forkpoint/);
+  assert.match(text, /\d+ code files, \d+ packages and \d+ HTTP routes/);
+
+  const empty = explain(write(tmp(), { "notes.txt": "hello" }));
+  assert.equal(empty.source, "none");
+  assert.deepEqual([empty.facts.files, empty.facts.packages.length, empty.facts.routes.length], [0, 0, 0], "nothing recognisable is not an error");
+});
+
+test("explain facts: routes in Next.js route handlers and FastAPI", () => {
+  sandbox();
+  const next = write(tmp(), {
+    "package.json": JSON.stringify({ dependencies: { next: "15", react: "19" } }),
+    "src/app/api/todos/route.ts": 'export async function POST(req: Request) {\n  return Response.json({});\n}\n',
+  });
+  assert.deepEqual(explain(next).facts.routes.map((r) => `${r.method} ${r.path}`), ["POST /api/todos"]);
+  const py = write(tmp(), {
+    "requirements.txt": "fastapi==0.115\n",
+    "app/main.py": 'from fastapi import FastAPI\n\napp = FastAPI()\n\n@app.post("/items")\ndef create_item(name: str):\n    return name\n',
+  });
+  const p = explain(py).facts;
+  assert.deepEqual(p.routes.map((r) => `${r.method} ${r.path} ${r.line}`), ["POST /items 6"], "points at the def, not the decorator");
+  assert.ok(p.packages.includes("fastapi"));
+});
+
+function saveAiMap(root) {
+  const store = new Store(root);
+  const { map, warnings } = checkMap(root, aiMapSchema.parse(AI_MAP));
+  store.saveExplainMap({ version: 1, map, at: new Date().toISOString(), warnings });
+  return store;
+}
+
+test("explain: decisions recorded with Forkpoint and confirmed reasons replace the AI's inferred ones", () => {
+  sandbox();
+  const root = shop();
+  const store = saveAiMap(root);
+  const d = store.open({ title: "Which database?", category: "database", options: [{ name: "PostgreSQL", tradeoff: "a" }, { name: "MongoDB", tradeoff: "b" }, { name: "SQLite", tradeoff: "c" }], keywords: [] });
+  store.resolve(d.id, { chosen: "PostgreSQL", reason: "orders and stock need transactions together", skipped: false });
+  store.setExplainNote("orders-route", "I already knew Express");
+  const m = explain(root, store);
+  assert.equal(byId(m, "postgres").fork.status, "decided");
+  assert.equal(byId(m, "postgres").fork.reason, "orders and stock need transactions together");
+  assert.deepEqual(byId(m, "postgres").fork.alternatives, ["MongoDB", "SQLite"]);
+  assert.equal(byId(m, "orders-route").fork.status, "confirmed");
+  assert.equal(byId(m, "orders-route").fork.reason, "I already knew Express");
+});
+
+test("explain page and API: waits for the map, then saves reasons and rejects bad input", async () => {
+  sandbox();
+  const root = shop();
+  const { url, server } = await startDashboard({ port: 0, explainRoot: root });
+  const port = Number(new URL(url).port);
+  const w = { "x-forkpoint": "1", "content-type": "application/json" };
+  try {
+    const page = await call(port, "GET", "/explain");
+    assert.equal(page.status, 200);
+    assert.match(page.json, /Paste this into the AI chat/);
+    const before = await call(port, "GET", "/api/explain");
+    assert.equal(before.json.source, "none");
+    assert.equal(before.json.journal, new Store(root).project.id, "the page can subscribe to live updates");
+    assert.ok(before.json.facts.routes.length > 0);
+
+    saveAiMap(root);
+    const model = await call(port, "GET", "/api/explain");
+    assert.equal(model.json.source, "ai");
+    assert.equal(model.json.flows[0].title, "Placing an order");
+
+    assert.equal((await call(port, "POST", "/api/explain/note", { body: { node: "postgres", reason: "x" } })).status, 403, "writes need the custom header");
+    assert.equal((await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "../x", reason: "x" } })).status, 400);
+    assert.equal((await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "postgres", reason: "y".repeat(601) } })).status, 400);
+    const saved = await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "postgres", reason: "joins between orders and products" } });
+    assert.equal(saved.json.postgres.reason, "joins between orders and products");
+    const statusOf = async (path) => (await call(port, "GET", path)).json.nodes.find((n) => n.id === "postgres").fork.status;
+    assert.equal(await statusOf("/api/explain"), "confirmed");
+    assert.equal(await statusOf(`/api/explain?project=${new Store(root).project.id}`), "confirmed", "the same journal by id");
+    await call(port, "POST", "/api/explain/note", { headers: w, body: { node: "postgres", reason: "" } });
+    assert.equal(await statusOf("/api/explain"), "inferred", "an empty reason goes back to the AI's");
+  } finally {
+    server.close();
+  }
+});
+
+test("explain page: told to refresh when your AI sends a map", async () => {
+  sandbox();
+  const root = shop();
+  const store = new Store(root);
+  store.remember();
+  const { url, server } = await startDashboard({ port: 0 });
+  const port = Number(new URL(url).port);
+  try {
+    const got = await new Promise((done, fail) => {
+      const req = request({ host: "127.0.0.1", port, path: `/api/events?project=${store.project.id}`, headers: { host: `localhost:${port}` } }, (res) => {
+        let data = "";
+        res.on("data", (c) => {
+          data += c;
+          if (data.includes("event: change")) {
+            req.destroy();
+            done(true);
+          }
+        });
+      });
+      req.on("error", (e) => (e.code === "ECONNRESET" ? undefined : fail(e)));
+      req.end();
+      setTimeout(() => saveAiMap(root), 1200);
+      setTimeout(() => {
+        req.destroy();
+        done(false);
+      }, 6000);
+    });
+    assert.ok(got, "a saved map is a change the page hears about");
+  } finally {
+    server.close();
   }
 });
