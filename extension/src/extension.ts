@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Server } from "node:http";
 import { startDashboard } from "../../src/dashboard.js";
+import { answerDrift, Drift, findDrift } from "../../src/drift.js";
 import { addedDependencies, isManifest, MANIFEST_EXCLUDE, MANIFEST_GLOB, parseDependencies } from "../../src/deps.js";
 import { renderDecisions } from "../../src/export.js";
 import { isUnsafeProjectDir, Mode, MODES, readConfig, recordEditorRegistration, writeConfig } from "../../src/home.js";
@@ -40,6 +41,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const baseline = new Map<string, string[]>();
   const seenPending = new Set<number>();
+  /** Drift already shown in this window, so one change is asked about once. */
+  const shownDrift = new Set<string>();
   const timers = new Map<string, NodeJS.Timeout>();
   let journalWatcher: vscode.FileSystemWatcher | undefined;
 
@@ -97,6 +100,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const snapshot = async () => {
     const files = await vscode.workspace.findFiles(MANIFEST_GLOB, MANIFEST_EXCLUDE, 200);
     for (const uri of files) baseline.set(uri.fsPath, readDeps(uri.fsPath));
+    // Remember which packages implement each decision now, so a later removal is noticed.
+    try {
+      if (store) findDrift(store);
+    } catch {
+      // a hint only
+    }
   };
 
   const onManifestChanged = (uri: vscode.Uri) => {
@@ -111,8 +120,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const before = baseline.get(uri.fsPath) ?? [];
     baseline.set(uri.fsPath, current);
     if (!store || !vscode.workspace.getConfiguration("forkpoint").get<boolean>("watchDependencies", true)) return;
+    let drifts: Drift[] = [];
+    try {
+      drifts = findDrift(store);
+    } catch {
+      // a hint only
+    }
+    const fresh = drifts.filter((x) => !shownDrift.has(JSON.stringify([x.decisionId, x.added, x.removed])));
+    for (const x of fresh.slice(0, 2)) {
+      shownDrift.add(JSON.stringify([x.decisionId, x.added, x.removed]));
+      void askAboutDrift(x);
+    }
+    const drifting = new Set(drifts.flatMap((x) => x.added.map((a) => a.name)));
     const ignored = new Set(context.workspaceState.get<string[]>(IGNORED_KEY, []));
-    const added = addedDependencies(before, current).filter((n) => !ignored.has(n.toLowerCase()) && !store!.covers(n));
+    const added = addedDependencies(before, current).filter(
+      (n) => !ignored.has(n.toLowerCase()) && !drifting.has(n.toLowerCase()) && !store!.covers(n),
+    );
     if (!added.length) return;
     const file = vscode.workspace.asRelativePath(uri);
     const list = added.slice(0, 3).map((n) => `"${n}"`).join(", ") + (added.length > 3 ? ` and ${added.length - 3} more` : "");
@@ -261,6 +284,35 @@ async function recordDecision(dependency?: string, related: string[] = []): Prom
   vscode.window.showInformationMessage(`Forkpoint: decision #${decision.id} recorded.`, "Open dashboard").then((pick) => {
     if (pick) openDashboard(`decisions/${decision.id}`);
   });
+}
+
+/** The code moved away from a decision: ask once whether it was on purpose, and record the answer. */
+async function askAboutDrift(x: Drift): Promise<void> {
+  const what = [
+    x.added.length ? `${x.added.map((a) => `"${a.name}"`).join(", ")} added` : "",
+    x.removed.length ? `${x.removed.map((n) => `"${n}"`).join(", ")} removed` : "",
+  ].filter(Boolean).join(", ");
+  const pick = await vscode.window.showWarningMessage(
+    `Forkpoint: decision #${x.decisionId} says ${x.chosen}, but ${what}. Was this on purpose?`,
+    "Yes, I changed my mind",
+    `No, keep ${x.chosen}`,
+  );
+  if (!pick || !store) return;
+  if (pick.startsWith("No")) {
+    answerDrift(store, x.decisionId, { intentional: false });
+    vscode.window.showInformationMessage(`Forkpoint: kept #${x.decisionId}. Undo the change so the code matches ${x.chosen} again.`);
+    return;
+  }
+  const now = await ask(`What does the project use now instead of ${x.chosen}?`, x.now ?? "", "1/2");
+  if (!now) return;
+  const reason = await ask(`Why ${now} over ${x.chosen}? Your own words.`, "", "2/2");
+  if (reason === undefined) return;
+  const r = answerDrift(store, x.decisionId, { intentional: true, now, reason, source: "editor" });
+  if ("next" in r) {
+    vscode.window.showInformationMessage(`Forkpoint: #${r.next.id} (${now}) replaces #${x.decisionId}.`, "Open dashboard").then((p) => {
+      if (p) openDashboard(`decisions/${r.next.id}`);
+    });
+  }
 }
 
 function ask(prompt: string, value: string, step?: string): Thenable<string | undefined> {

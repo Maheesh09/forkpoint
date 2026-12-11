@@ -4,6 +4,7 @@ import { createServer, IncomingMessage, Server, ServerResponse } from "node:http
 import { AddressInfo } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { DASHBOARD_HTML, EXPLAIN_HTML } from "./dashboard-ui.js";
+import { answerDrift, findDrift } from "./drift.js";
 import { explain } from "./explain.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, listProjects, Mode, MODES, readConfig, writeConfig } from "./home.js";
@@ -41,8 +42,17 @@ export function stateOf(store: Store) {
     checks,
     recaps: store.recaps(),
     lastCall: store.lastCall(),
+    drift: safeDrift(store),
     stats: stats(decisions, scenarios, checks),
   };
+}
+
+function safeDrift(store: Store) {
+  try {
+    return findDrift(store);
+  } catch {
+    return [];
+  }
 }
 
 function storeOf(query: URLSearchParams, fallback?: string, focus?: string): Store {
@@ -131,6 +141,19 @@ export async function handleApi(method: string, path: string, query: URLSearchPa
     return store.updateReason(Number(m[1]), reason);
   }
 
+  m = path.match(/^\/api\/decisions\/(\d+)\/drift$/);
+  if (method === "POST" && m) {
+    if (typeof body?.intentional !== "boolean") throw new HttpError(400, "intentional must be true or false");
+    if (!body.intentional) return answerDrift(store, Number(m[1]), { intentional: false });
+    const now = typeof body?.now === "string" ? body.now.trim() : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+    if (!now) throw new HttpError(400, "Say what the project uses now");
+    if (now.length > 80 || reason.length > 2000) throw new HttpError(400, "Too long");
+    const r = answerDrift(store, Number(m[1]), { intentional: true, now, reason, source: "dashboard" });
+    if ("next" in r) record(r.next.category, { kind: "decided", quality: r.next.reasonQuality ?? "none" }, store.project.id);
+    return r;
+  }
+
   m = path.match(/^\/api\/decisions\/(\d+)\/review$/);
   if (method === "POST" && m) {
     const result = body?.result;
@@ -205,7 +228,7 @@ function fingerprint(projectId: string | null): string {
   const files = [join(forkpointHome(), "profile.json"), join(forkpointHome(), "config.json")];
   if (projectId && /^[a-z0-9-]+$/.test(projectId)) {
     const dir = join(forkpointHome(), "projects", projectId);
-    files.push(join(dir, "decisions.json"), join(dir, "recaps.json"), join(dir, "activity.json"));
+    files.push(join(dir, "decisions.json"), join(dir, "recaps.json"), join(dir, "activity.json"), join(dir, "drift.json"));
     // Explain maps and notes (one pair per mapped folder), so the walkthrough appears when the AI sends it.
     try {
       for (const f of readdirSync(dir).sort()) if (/^explain.*\.json$/.test(f)) files.push(join(dir, f));

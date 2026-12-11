@@ -60,7 +60,9 @@ function decisionPoints(d: Decision): number {
 
 const RESULT_POINTS: Record<string, number> = { correct: 1, solid: 1, partial: 0.5, wrong: 0, missed: 0 };
 
-export function stats(decisions: Decision[], scenarios: Scenario[], checks: Check[] = [], now = Date.now()): Stats {
+export function stats(all: Decision[], scenarios: Scenario[], checks: Check[] = [], now = Date.now()): Stats {
+  // A decision the user later replaced is history: only the one that holds now counts.
+  const decisions = all.filter((d) => !d.supersededBy);
   // Auto-decided decisions are on topics the user already knows: they neither help nor hurt.
   const counted = decisions.filter((d) => d.status !== "pending" && strength(d) !== "auto");
   const count = (s: Strength) => decisions.filter((d) => strength(d) === s).length;
@@ -130,7 +132,7 @@ export interface ReviewState {
 
 /** Only decisions the user could not defend well enter the review cycle. */
 export function needsReview(d: Decision): boolean {
-  if (d.status === "pending" || d.by === "auto") return false;
+  if (d.status === "pending" || d.by === "auto" || d.supersededBy) return false;
   if (d.status === "skipped") return true;
   return (d.reasonQuality ?? rateReason(d.reason)) !== "tradeoff";
 }
