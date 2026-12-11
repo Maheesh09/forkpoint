@@ -423,3 +423,24 @@ test("hook blocks undecided dependencies and writes while a decision is pending,
   assert.match(res.stderr, /"express"/);
   assert.equal(run(["hook"], { input: JSON.stringify({ cwd: tmp(), tool_name: "Bash", tool_input: { command: "npm i express" } }) }).status, 0, "projects without a journal are never blocked");
 });
+
+test("several Forkpoint processes writing one journal at once lose nothing", async () => {
+  sandbox();
+  const project = tmp();
+  const storeUrl = pathToFileURL(resolve("dist/store.js")).href;
+  const script = `import { Store } from ${JSON.stringify(storeUrl)};
+const s = new Store(${JSON.stringify(project)});
+for (let i = 0; i < 40; i++) s.open({ title: "t" + process.argv[1] + "-" + i, category: "other", options: [{ name: "a" }, { name: "b" }], keywords: [] });`;
+  const { spawn } = await import("node:child_process");
+  const runOne = (tag) =>
+    new Promise((done, fail) => {
+      const p = spawn(process.execPath, ["--input-type=module", "-e", script, tag], { env: env(), stdio: "inherit" });
+      p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`writer ${tag} exited ${code}`))));
+    });
+  await Promise.all(["a", "b", "c", "d"].map(runOne));
+  const ids = new Store(project).all().map((d) => d.id);
+  assert.equal(ids.length, 160);
+  assert.equal(new Set(ids).size, 160);
+  const dir = new Store(project).dir;
+  assert.ok(!existsSync(join(dir, "decisions.json.lock")), "lock is released");
+});
