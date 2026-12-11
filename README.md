@@ -105,7 +105,7 @@ or the folder it was started in (never your home or a system folder).
 | Command | What it does |
 |---|---|
 | `forkpoint setup` | Register the server in each AI tool found. `--only claude,cursor,copilot,vscode`, `--vscode-profile` (also the older VS Code profile `mcp.json`), `--strict` (see below) |
-| `forkpoint doctor` | Check Node, each tool's registration, that the server starts, and project detection. `--fix` cleans v0.2 files |
+| `forkpoint doctor` | Check Node, each tool's registration, that the server starts, project detection, and when your AI last called Forkpoint in this project (registered is not the same as used). `--fix` cleans v0.2 files |
 | `forkpoint remove` | Unregister from every tool. Journals are kept |
 | `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
 | `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
@@ -132,7 +132,7 @@ A local page (`localhost` only) that costs no AI tokens:
 
 Three tabs:
 
-- **Decisions:** a fair score from reason quality and practice (it needs 5 of your own decisions and some
+- **Decisions:** which AI last used Forkpoint and when, a fair score from reason quality and practice (it needs 5 of your own decisions and some
   practice before it says "Ready for questions"), what to do next, then every decision with search and
   filters. Open one for the options that were on the table and the files and commits that implement it.
   Export `DECISIONS.md`, a viva pack in Markdown, or a PDF through your browser's print dialog.

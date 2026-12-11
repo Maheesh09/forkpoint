@@ -30,6 +30,7 @@ export function stateOf(store) {
         scenarios,
         checks,
         recaps: store.recaps(),
+        lastCall: store.lastCall(),
         stats: stats(decisions, scenarios, checks),
     };
 }
@@ -190,7 +191,7 @@ function fingerprint(projectId) {
     const files = [join(forkpointHome(), "profile.json"), join(forkpointHome(), "config.json")];
     if (projectId && /^[a-z0-9-]+$/.test(projectId)) {
         const dir = join(forkpointHome(), "projects", projectId);
-        files.push(join(dir, "decisions.json"), join(dir, "recaps.json"));
+        files.push(join(dir, "decisions.json"), join(dir, "recaps.json"), join(dir, "activity.json"));
         // Explain maps and notes (one pair per mapped folder), so the walkthrough appears when the AI sends it.
         try {
             for (const f of readdirSync(dir).sort())

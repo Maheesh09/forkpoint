@@ -98,6 +98,29 @@ export class Store {
     remember() {
         writeJsonAtomic(join(this.dir, "project.json"), { name: this.project.name, root: this.project.root, remote: this.project.remote });
     }
+    /** The last time an AI assistant called a Forkpoint tool for this project. */
+    lastCall() {
+        return readJson(join(this.dir, "activity.json"))?.last;
+    }
+    /**
+     * Note that an AI assistant called `tool` for this project, so doctor and the dashboard can show that
+     * Forkpoint is really in use (or that the AI never calls it). Never throws: a tool call must not fail on this.
+     */
+    recordCall(tool, client) {
+        const file = join(this.dir, "activity.json");
+        try {
+            this.remember();
+            withFileLock(file, () => {
+                const at = new Date().toISOString();
+                const old = readJson(file);
+                const name = clientLabel(client);
+                writeJsonAtomic(file, { last: { at, tool, client: name }, clients: { ...(old?.clients ?? {}), [name]: at } });
+            });
+        }
+        catch {
+            // activity is a hint, not data
+        }
+    }
     /** The architecture map the user's AI built with forkpoint_explain, if any. */
     explainMap() {
         const saved = readJson(this.explainFile("explain-map"));
@@ -417,4 +440,31 @@ function subfolder(root, dir) {
         return "";
     }
     return rel.split("\\").join("/");
+}
+/** A friendly name for the MCP client that called: "claude-code" becomes "Claude Code". */
+export function clientLabel(name) {
+    const n = (name ?? "").trim();
+    if (!n)
+        return "Your AI";
+    if (/claude[- ]?code/i.test(n))
+        return "Claude Code";
+    if (/cursor/i.test(n))
+        return "Cursor";
+    if (/visual studio code|^vscode|copilot/i.test(n))
+        return "VS Code (Copilot)";
+    if (/windsurf/i.test(n))
+        return "Windsurf";
+    return n.slice(0, 40);
+}
+/** "just now", "5 minutes ago", "3 hours ago", "2 days ago". */
+export function timeAgo(iso, now = Date.now()) {
+    const s = Math.max(0, (now - Date.parse(iso)) / 1000);
+    const unit = (n, u) => `${n} ${u}${n === 1 ? "" : "s"} ago`;
+    if (s < 60)
+        return "just now";
+    if (s < 3600)
+        return unit(Math.floor(s / 60), "minute");
+    if (s < 86400)
+        return unit(Math.floor(s / 3600), "hour");
+    return unit(Math.floor(s / 86400), "day");
 }
