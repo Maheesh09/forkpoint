@@ -239,6 +239,17 @@
   .topicrow:last-child { border-bottom: 0; }
   .topicrow .row { display: flex; gap: 10px; align-items: center; }
   .topicrow .grow { flex: 1; font-weight: 600; }
+  .topicrow .sub { font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+  .topicrow .sub .fade { color: var(--thin); }
+  /* The level ladder: four steps, easiest to hardest, filled up to the hardest one shown. */
+  .ladder { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
+  .ladder i { width: 5px; border-radius: 1px; background: var(--rule-2); }
+  .ladder i:nth-child(1) { height: 5px; } .ladder i:nth-child(2) { height: 8px; } .ladder i:nth-child(3) { height: 11px; } .ladder i:nth-child(4) { height: 14px; }
+  .ladder i.on { background: var(--ink-2); }
+  .stage { font-size: 13px; color: var(--ink-2); width: 180px; }
+  .topicrow .row > .tag { min-width: 150px; justify-content: center; }
+  details.how ol { font-size: 13px; color: var(--ink-2); margin: 6px 0 0; padding-left: 20px; max-width: 62ch; }
+  @media (max-width: 640px) { .stage { display: none; } }
   .mini { display: flex; height: 8px; gap: 2px; margin-top: 8px; }
   .mini i { border-radius: 1px; }
   .files { list-style: none; margin: 0; padding: 0; }
@@ -776,19 +787,24 @@ function practiceRow(d) {
 
 function profileView() {
   const topics = profile.topics;
-  const max = Math.max(profile.strongAt * 1.5, ...topics.map((t) => t.score));
   const levelName = { strong: "Strong", growing: "Growing", weak: "Still learning" };
   const lvl = (t) => t.level === "strong" ? "strong" : t.level === "growing" ? "growing" : "learning";
+  const ladder = (t) => `<span class="ladder" role="img" aria-label="Level ${t.stage} of 4">${[1, 2, 3, 4].map((n) => `<i class="${n <= t.stage ? "on" : ""}"></i>`).join("")}</span>`;
+  const pts = (n) => `${n} of ${profile.strongAt} points`;
   return `<h1>You</h1>
-    <p class="lede">Across all your projects. In <em>adaptive</em> mode, once a topic reaches ${profile.strongAt} points Forkpoint stops asking you about it and lets the AI decide.</p>
-    ${topics.length ? `<div class="split">
+    <p class="lede">Across all your projects. A topic is <em>strong</em> when you have weighed its trade-offs on ${profile.strongDays} different days and have ${profile.strongAt} points. Then, in adaptive mode, the AI decides it for you. Points fade over time, so you get asked again.</p>
+    <details class="how"><summary>How levels and points work</summary>
+      <ol>${profile.stages.map((name, i) => `<li><strong>${esc(name)}</strong>: ${["a check or practice answer right, +1", "making the decision yourself, with a reason, +1", "a reason that weighs the trade-offs, +2", "a scenario answered well, +3"][i]}</li>`).join("")}</ol>
+      <p>A miss takes 1 point off and means you get asked again. Points lose half their weight every ${profile.halfLifeDays} days.</p>
+    </details>
+    ${topics.length ? `<div class="split" style="margin-top:22px">
       <div class="card"><h3 style="margin-top:0">Strong</h3>${topics.filter((t) => t.level === "strong").map((t) => esc(t.topic)).join(", ") || `<span class="note">None yet</span>`}</div>
       <div class="card"><h3 style="margin-top:0">Keep practising</h3>${topics.filter((t) => t.level !== "strong").map((t) => esc(t.topic)).join(", ") || `<span class="note">Nothing</span>`}</div>
     </div>
     <h3 style="margin-top:32px">By topic</h3>
     <div>${topics.map((t) => `<div class="topicrow">
-      <div class="row"><span class="grow">${esc(t.topic)}</span>${tag(lvl(t), levelName[t.level] || t.level)}<span class="note" style="width:52px;text-align:right">${t.score} pts</span></div>
-      <div class="meter" role="img" aria-label="${t.score} of ${profile.strongAt} points"><i style="width:${Math.max(0, 100 * t.score / max)}%;background:${t.level === "strong" ? "var(--own)" : t.level === "growing" ? "var(--thin)" : "var(--ai)"}"></i></div></div>`).join("")}</div>
+      <div class="row"><span class="grow">${esc(t.topic)}</span>${ladder(t)}<span class="stage">${esc(t.stageName)}</span>${tag(lvl(t), levelName[t.level] || t.level)}</div>
+      <div class="sub">${esc(t.next)} <span class="note">· ${pts(t.score)}</span>${t.fadingDays ? ` <span class="fade">· fading, last practised ${t.fadingDays} days ago</span>` : ""}</div></div>`).join("")}</div>
     <h3 style="margin-top:32px">Recent activity</h3>
     <div class="history">${profile.history.slice(0, 25).map((h) => `<div class="row"><span class="d">${fmtDate(h.at)}</span><div>${esc(h.topic)}: ${esc(h.event)}</div><span class="delta ${h.delta > 0 ? "up" : "down"}">${h.delta > 0 ? "+" : "−"}${Math.abs(h.delta)}</span></div>`).join("")}</div>`
     : `<div class="empty">${FORK_ICON}<h1>No skills tracked yet</h1><p>Your profile grows as you make decisions, answer checks and work through scenarios.</p></div>`}`;
