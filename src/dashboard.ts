@@ -185,7 +185,14 @@ const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:",
+  // frame-ancestors: other websites can't frame the dashboard to trick clicks (clickjacking).
+  // VS Code's Simple Browser (and its forks, like Cursor) show it in a webview frame, so those stay allowed.
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; " +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file:",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  // Other sites can't pull API responses in with <script> or <img> tags.
+  "Cross-Origin-Resource-Policy": "same-origin",
 };
 
 function send(res: ServerResponse, status: number, type: string, body: string): void {
@@ -261,6 +268,19 @@ function events(req: IncomingMessage, res: ServerResponse, projectId: string | n
   req.on("close", () => clearInterval(timer));
 }
 
+/**
+ * The API only answers the dashboard's own pages. Browsers say where a request comes from
+ * (Origin, Sec-Fetch-Site); a request from any other site, or another localhost port, is refused,
+ * so a web page can't read your journal, run git or the project scan, or hold event streams open.
+ * Tools that send neither header (curl, scripts) are not browsers and are let through.
+ */
+function checkSameOrigin(req: IncomingMessage): void {
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== `http://${req.headers.host}`) throw new HttpError(403, "Forbidden origin");
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") throw new HttpError(403, "Forbidden cross-site request");
+}
+
 export function createDashboardServer(opts: DashboardOptions = {}): Server {
   return createServer(async (req, res) => {
     try {
@@ -273,8 +293,9 @@ export function createDashboardServer(opts: DashboardOptions = {}): Server {
         return send(res, 200, "text/html; charset=utf-8", DASHBOARD_HTML);
       }
       if (method === "GET" && url.pathname === "/explain") return send(res, 200, "text/html; charset=utf-8", EXPLAIN_HTML);
-      if (method === "GET" && url.pathname === "/api/events") return events(req, res, url.searchParams.get("project") || opts.project || null);
       if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "Not found");
+      checkSameOrigin(req);
+      if (method === "GET" && url.pathname === "/api/events") return events(req, res, url.searchParams.get("project") || opts.project || null);
       // Writes need a custom header: browsers cannot send it cross-site without a CORS preflight,
       // which this server never approves, so other websites cannot change your journal.
       if (method !== "GET" && req.headers["x-forkpoint"] !== "1") throw new HttpError(403, "Missing X-Forkpoint header");

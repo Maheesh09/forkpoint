@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { ExplainModel, Flow, Group, InferredFork, Lane, MapNode } from "./explain.js";
@@ -83,6 +83,13 @@ function inside(root: string, rel: string): string | undefined {
   const abs = resolve(root, rel);
   const r = relative(root, abs);
   if (!r || r.startsWith("..") || isAbsolute(r)) return undefined;
+  // Follow symlinks too: a link inside the project that points elsewhere (say ~/.ssh) is not read.
+  try {
+    const real = relative(realpathSync(root), realpathSync(abs));
+    if (!real || real.startsWith("..") || isAbsolute(real)) return undefined;
+  } catch {
+    return undefined;
+  }
   return abs;
 }
 

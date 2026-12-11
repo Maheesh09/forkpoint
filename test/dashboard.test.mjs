@@ -165,6 +165,18 @@ test("dashboard API: projects, profile, reviews, exports, code links, live event
     assert.equal((await call(port, "POST", `/api/decisions/1/reason?${p}`, { body: { reason: "x" } })).status, 403, "writes need the custom header");
     assert.equal((await call(port, "GET", "/api/state", { headers: { host: "evil.example:80" } })).status, 403, "foreign Host is rejected");
 
+    // Other websites (and other localhost ports) can't use the API, even for reads.
+    const self = `http://localhost:${port}`;
+    assert.equal((await call(port, "GET", `/api/state?${p}`, { headers: { origin: "https://evil.example" } })).status, 403, "foreign Origin is rejected");
+    assert.equal((await call(port, "GET", `/api/state?${p}`, { headers: { origin: "http://localhost:3000" } })).status, 403, "another local port is another origin");
+    assert.equal((await call(port, "POST", "/api/mode", { headers: { ...w, origin: "null" }, body: { mode: "quick" } })).status, 403, "sandboxed or file:// pages can't write");
+    assert.equal((await call(port, "GET", `/api/decisions/1/code?${p}`, { headers: { "sec-fetch-site": "cross-site" } })).status, 403, "cross-site reads can't run git");
+    assert.equal((await call(port, "GET", `/api/events?${p}`, { headers: { "sec-fetch-site": "same-site" } })).status, 403, "no event streams for other sites");
+    assert.equal((await call(port, "GET", `/api/state?${p}`, { headers: { origin: self, "sec-fetch-site": "same-origin" } })).status, 200, "the dashboard's own page works");
+    assert.equal((await call(port, "GET", "/", { headers: { "sec-fetch-site": "cross-site" } })).status, 200, "a link from anywhere can still open the page");
+    assert.match(page.headers["content-security-policy"], /frame-ancestors 'self' vscode-webview: vscode-file:/, "only the editor may frame the page");
+    assert.equal(state.headers["cross-origin-resource-policy"], "same-origin");
+
     const saved = await call(port, "POST", `/api/decisions/1/reason?${p}`, { headers: w, body: { reason: "Refined reason in my own words" } });
     assert.equal(saved.json.reason, "Refined reason in my own words");
 
