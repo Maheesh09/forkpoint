@@ -9,7 +9,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installedPackages, evaluate } from "../dist/hook.js";
-import { Store, resolveAnswer, letterIndex, rateReason } from "../dist/store.js";
+import { Store, resolveAnswer, letterIndex, rateReason, clientLabel, timeAgo } from "../dist/store.js";
+import { stateOf } from "../dist/dashboard.js";
 import { identifyProject, normalizeRemote, isUnsafeProjectDir, writeConfig, readConfig, recordEditorRegistration } from "../dist/home.js";
 import { detectProject } from "../dist/detect.js";
 import { readProfile, record, decisionPolicy, STRONG_AT } from "../dist/profile.js";
@@ -443,4 +444,34 @@ for (let i = 0; i < 40; i++) s.open({ title: "t" + process.argv[1] + "-" + i, ca
   assert.equal(new Set(ids).size, 160);
   const dir = new Store(project).dir;
   assert.ok(!existsSync(join(dir, "decisions.json.lock")), "lock is released");
+});
+
+test("doctor and the dashboard show when the AI last called Forkpoint in a project", async () => {
+  sandbox();
+  const project = gitRepo("https://github.com/me/used.git");
+  const none = () => ({ status: 1, stdout: "", stderr: "", error: new Error("ENOENT") });
+  let findings = await doctor(project, { launch: { command: process.execPath, args: [CLI] }, run: none });
+  assert.ok(findings.some((f) => f.ok === "warn" && /hasn't called Forkpoint in this project yet/.test(f.title)), "doctor's own server check is not a use");
+
+  const client = new Client({ name: "claude-code", version: "2.0.0" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "serve"], cwd: project, env: env(), stderr: "pipe" }));
+  try {
+    await client.callTool({ name: "forkpoint_plan", arguments: { decisions: [{ title: "Live updates?", topic: "communication", options: OPTS, recommend: "C" }] } });
+  } finally {
+    await client.close();
+  }
+  const store = new Store(project);
+  assert.deepEqual({ ...store.lastCall(), at: undefined }, { at: undefined, tool: "forkpoint_plan", client: "Claude Code" });
+  findings = await doctor(project, { run: none, skipServer: true });
+  assert.ok(findings.some((f) => f.ok === true && f.title === "Your AI last used Forkpoint here just now" && f.detail === "Claude Code called forkpoint_plan."));
+  assert.equal(stateOf(store).lastCall.client, "Claude Code");
+
+  assert.equal(clientLabel("cursor-vscode"), "Cursor");
+  assert.equal(clientLabel("Visual Studio Code"), "VS Code (Copilot)");
+  assert.equal(clientLabel(undefined), "Your AI");
+  const now = Date.parse("2026-12-11T10:00:00Z");
+  assert.equal(timeAgo("2026-12-11T09:59:30Z", now), "just now");
+  assert.equal(timeAgo("2026-12-11T09:55:00Z", now), "5 minutes ago");
+  assert.equal(timeAgo("2026-12-11T09:00:00Z", now), "1 hour ago");
+  assert.equal(timeAgo("2026-12-09T10:00:00Z", now), "2 days ago");
 });

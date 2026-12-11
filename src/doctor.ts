@@ -3,7 +3,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { existsSync } from "node:fs";
 import { editorRegistrations, forkpointHome, isUnsafeProjectDir, readConfig } from "./home.js";
 import { cliCommand, detect, Launch, launchCommand, legacyFiles, Runner, claudeCli } from "./setup.js";
-import { legacyFolder, Store } from "./store.js";
+import { legacyFolder, Store, timeAgo } from "./store.js";
 import { VERSION } from "./version.js";
 
 export interface Finding {
@@ -71,6 +71,17 @@ export async function doctor(cwd = process.cwd(), opts: { launch?: Launch; run?:
         `${store.project.remote ? `git remote ${store.project.remote}` : `folder ${store.project.root}`}. ` +
         `Journal: ${store.dir} (${n} decision${n === 1 ? "" : "s"})${store.migrated ? ". Imported the old .forkpoint/ folder" : ""}.`,
     });
+    // Registered is not the same as used: some AI tools load Forkpoint but never call it.
+    const last = store.lastCall();
+    out.push(
+      last
+        ? { ok: true, title: `Your AI last used Forkpoint here ${timeAgo(last.at)}`, detail: `${last.client} called ${last.tool}.` }
+        : {
+            ok: "warn",
+            title: "Your AI hasn't called Forkpoint in this project yet",
+            detail: "Ask it to build something with a real design choice. If it never stops to ask you, restart the AI tool so it loads Forkpoint, and check that its tool list shows forkpoint_plan.",
+          },
+    );
     const legacy = legacyFolder(store.root);
     const leftovers = legacyFiles(store.root);
     if (legacy || leftovers.length) {

@@ -70,10 +70,17 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     cachedRoots = undefined;
   });
 
-  const storeFor = async (path: string | undefined): Promise<Store | string> => {
-    if (opts.root && !path) return new Store(opts.root);
-    const found = await detectProject(path, roots);
-    return "error" in found ? found.error : new Store(found.root);
+  /** The project a tool call is about; the call is noted so `doctor` and the dashboard can show the AI is using Forkpoint. */
+  const storeFor = async (path: string | undefined, tool: string): Promise<Store | string> => {
+    let store: Store;
+    if (opts.root && !path) store = new Store(opts.root);
+    else {
+      const found = await detectProject(path, roots);
+      if ("error" in found) return found.error;
+      store = new Store(found.root);
+    }
+    store.recordCall(tool, server.server.getClientVersion()?.name);
+    return store;
   };
 
   server.registerTool(
@@ -91,7 +98,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       },
     },
     async ({ decisions, task, project_path }) => {
-      const store = await storeFor(project_path);
+      const store = await storeFor(project_path, "forkpoint_plan");
       if (typeof store === "string") return text(store);
       return text(plan(store, decisions, task));
     },
@@ -124,7 +131,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       },
     },
     async ({ answers, raise, link, project_path }) => {
-      const store = await storeFor(project_path);
+      const store = await storeFor(project_path, "forkpoint_decide");
       if (typeof store === "string") return text(store);
       const out: string[] = [];
       if (answers?.length) out.push(recordAnswers(store, answers));
@@ -171,7 +178,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         writeConfig({ mode: args.mode });
         return text(`OK mode: ${args.mode}. ${MODE_NOTE[args.mode]}`);
       }
-      const store = await storeFor(args.project_path);
+      const store = await storeFor(args.project_path, "forkpoint_check");
       if (typeof store === "string") return text(store);
       return text(check(store, args));
     },
@@ -205,7 +212,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
       inputSchema: { map: aiMapSchema.optional(), project_path: projectPath },
     },
     async ({ map, project_path }) => {
-      const store = await storeFor(project_path);
+      const store = await storeFor(project_path, "forkpoint_explain");
       if (typeof store === "string") return text(store);
       if (!map) return text(mapBrief(store.displayName, scanFacts(store.focusDir), store.explainMap()));
       const checked = checkMap(store.focusDir, map);

@@ -436,7 +436,17 @@ function render() {
   bind();
 }
 
-// ---------- Overview ----------
+// ---------- Decisions tab ----------
+
+/** "Claude Code used Forkpoint 5 minutes ago": proof the AI really calls it, not just has it installed. */
+function lastUsed() {
+  const c = state && state.lastCall;
+  if (!c) return "";
+  const s = Math.max(0, (Date.now() - Date.parse(c.at)) / 1000);
+  const n = (v, u) => `${v} ${u}${v === 1 ? "" : "s"} ago`;
+  const ago = s < 60 ? "just now" : s < 3600 ? n(Math.floor(s / 60), "minute") : s < 86400 ? n(Math.floor(s / 3600), "hour") : n(Math.floor(s / 86400), "day");
+  return `${esc(c.client)} used Forkpoint ${ago}`;
+}
 
 /** What to do next, most urgent first. Each step says what, why, and gives one button. */
 function nextSteps() {
@@ -501,7 +511,7 @@ function decisionsHome() {
   const s = state.stats;
   const p = state.project;
   if (!s.total) {
-    return `<div class="empty">${FORK_ICON}<h1>${esc(p.name)} has no forks yet</h1><p>Build something with your AI assistant. When it reaches a real design choice it stops and asks you, and that choice shows up here as a fork in your project's path.</p></div>`;
+    return `<div class="empty">${FORK_ICON}<h1>${esc(p.name)} has no forks yet</h1><p>Build something with your AI assistant. When it reaches a real design choice it stops and asks you, and that choice shows up here as a fork in your project's path.</p>${lastUsed() ? `<p class="note">${lastUsed()}, so it's connected.</p>` : ""}</div>`;
   }
   const ds = state.decisions;
   const resolved = ds.filter((d) => d.status !== "pending");
@@ -517,7 +527,7 @@ function decisionsHome() {
   return `
   <section class="summary">
     <div>
-      <div class="eyebrow">${esc(p.name)} · ${plural(s.total, "fork")} so far</div>
+      <div class="eyebrow">${esc(p.name)} · ${plural(s.total, "fork")} so far${lastUsed() ? ` · ${lastUsed()}` : ""}</div>
       <h1 class="headline">${headline}</h1>
       <p class="lede" style="margin-bottom:0">${left.length ? `The rest: ${left.join(", ")}.` : resolved.length ? "Each one has a reason that names a real tradeoff." : "Answer it in your AI chat and it lands here."}</p>
       ${strip.length ? `<div class="strip" role="img" aria-label="${s.strong} you can explain, ${s.auto} automatic, ${s.weak} thin reason, ${s.gap} AI decided">${strip.map((d) => `<i class="${d.strength}" title="#${d.id} ${esc(d.title)}: ${strengthLabel[d.strength]}"></i>`).join("")}</div>
