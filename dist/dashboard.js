@@ -8,7 +8,7 @@ import { explain } from "./explain.js";
 import { renderDecisions, renderViva } from "./export.js";
 import { forkpointHome, listProjects, MODES, readConfig, writeConfig } from "./home.js";
 import { practiceQuestions, reviewState, stats, strength } from "./insights.js";
-import { readProfile, record, STRONG_AT, summarize } from "./profile.js";
+import { HALF_LIFE_DAYS, readProfile, record, STAGE_NAMES, STRONG_AT, STRONG_DAYS, summarize } from "./profile.js";
 import { nextScenario } from "./scenarios.js";
 import { Store } from "./store.js";
 const MAX_BODY = 64 * 1024;
@@ -82,7 +82,15 @@ export async function handleApi(method, path, query, body, fallbackProject, expl
     }
     if (method === "GET" && path === "/api/profile") {
         const p = readProfile();
-        return { topics: summarize(p), history: p.history.slice(-60).reverse(), strongAt: STRONG_AT, mode: readConfig().mode };
+        return {
+            topics: summarize(p),
+            history: p.history.slice(-60).reverse(),
+            strongAt: STRONG_AT,
+            strongDays: STRONG_DAYS,
+            halfLifeDays: HALF_LIFE_DAYS,
+            stages: Object.values(STAGE_NAMES),
+            mode: readConfig().mode,
+        };
     }
     if (method === "POST" && path === "/api/mode") {
         if (!MODES.includes(body?.mode))

@@ -1,0 +1,15 @@
+[
+  {
+    "summary": "Built checkout",
+    "built": [
+      "orders table"
+    ],
+    "decisionIds": [
+      1,
+      2
+    ],
+    "review": "Why Postgres",
+    "id": 1,
+    "at": "2026-12-11T11:01:10.914Z"
+  }
+]

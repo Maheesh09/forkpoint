@@ -2,6 +2,7 @@ import { cpSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { forkpointHome, identifyProject, projectsDir, readJson, slug as slugify, withFileLock, writeJsonAtomic } from "./home.js";
+import { asArray, asRecord, readVersioned, upgrade, writeVersioned } from "./schema.js";
 export const TOPICS = [
     "library",
     "database",
@@ -18,6 +19,49 @@ export const TOPICS = [
     "ui",
     "other",
 ];
+/**
+ * decisions.json formats.
+ * 1: Forkpoint 0.2 (no version; options with pros/cons, no reason rating, no "by").
+ * 2: since 0.3: every resolved decision has reasonQuality and by.
+ */
+export const DECISIONS_SCHEMA = {
+    name: "journal",
+    current: 2,
+    migrations: {
+        1: (d) => {
+            const data = asRecord(d);
+            return {
+                ...data,
+                decisions: asArray(data.decisions).map((x) => ({
+                    ...x,
+                    keywords: x.keywords ?? [],
+                    options: x.options ?? [],
+                    reasonQuality: x.status === "decided" ? x.reasonQuality ?? rateReason(x.reason) : x.reasonQuality,
+                    by: x.by ?? "user",
+                })),
+            };
+        },
+    },
+    normalize: (d) => {
+        const data = asRecord(d);
+        // Unknown top-level fields are kept, so nothing a later version adds is lost on save.
+        return { ...data, decisions: asArray(data.decisions), scenarios: asArray(data.scenarios), checks: asArray(data.checks) };
+    },
+};
+/** recaps.json formats. 1: a bare list (before 0.7). 2: { version, recaps }. */
+export const RECAPS_SCHEMA = {
+    name: "recaps",
+    current: 2,
+    migrations: { 1: (d) => ({ recaps: Array.isArray(d) ? d : asArray(asRecord(d).recaps) }) },
+    normalize: (d) => ({ ...asRecord(d), recaps: asArray(asRecord(d).recaps) }),
+};
+/** activity.json formats. 1: { last, clients }; a missing version is the same format. */
+export const ACTIVITY_SCHEMA = {
+    name: "activity",
+    current: 1,
+    migrations: {},
+    normalize: (d) => ({ ...asRecord(d), clients: asRecord(asRecord(d).clients) }),
+};
 /** The v0.2 per-project folder. Imported once into the home journal, then left alone. */
 export const LEGACY_DIR = ".forkpoint";
 /**
@@ -74,8 +118,7 @@ export class Store {
         return existsSync(join(this.dir, "decisions.json"));
     }
     load() {
-        const data = readJson(join(this.dir, "decisions.json"));
-        return { decisions: data?.decisions ?? [], scenarios: data?.scenarios ?? [], checks: data?.checks ?? [] };
+        return readVersioned(join(this.dir, "decisions.json"), DECISIONS_SCHEMA) ?? { decisions: [], scenarios: [], checks: [] };
     }
     /** Load, change and save the journal under a lock, so other Forkpoint processes can't overwrite the change. */
     update(change) {
@@ -92,7 +135,7 @@ export class Store {
             root: this.project.root,
             remote: this.project.remote,
         });
-        writeJsonAtomic(join(this.dir, "decisions.json"), { version: 2, ...data });
+        writeVersioned(join(this.dir, "decisions.json"), DECISIONS_SCHEMA, data);
     }
     /** Write project.json so the dashboard can find this project by id, even before any decision. */
     remember() {
@@ -100,7 +143,7 @@ export class Store {
     }
     /** The last time an AI assistant called a Forkpoint tool for this project. */
     lastCall() {
-        return readJson(join(this.dir, "activity.json"))?.last;
+        return readVersioned(join(this.dir, "activity.json"), ACTIVITY_SCHEMA)?.last;
     }
     /**
      * Note that an AI assistant called `tool` for this project, so doctor and the dashboard can show that
@@ -112,9 +155,9 @@ export class Store {
             this.remember();
             withFileLock(file, () => {
                 const at = new Date().toISOString();
-                const old = readJson(file);
+                const old = readVersioned(file, ACTIVITY_SCHEMA);
                 const name = clientLabel(client);
-                writeJsonAtomic(file, { last: { at, tool, client: name }, clients: { ...(old?.clients ?? {}), [name]: at } });
+                writeVersioned(file, ACTIVITY_SCHEMA, { ...old, last: { at, tool, client: name }, clients: { ...(old?.clients ?? {}), [name]: at } });
             });
         }
         catch {
@@ -313,7 +356,7 @@ export class Store {
         });
     }
     recaps() {
-        return readJson(join(this.dir, "recaps.json")) ?? [];
+        return readVersioned(join(this.dir, "recaps.json"), RECAPS_SCHEMA)?.recaps ?? [];
     }
     addRecap(input) {
         const file = join(this.dir, "recaps.json");
@@ -321,7 +364,7 @@ export class Store {
             const recaps = this.recaps();
             const recap = { ...input, id: nextId(recaps), at: new Date().toISOString() };
             recaps.push(recap);
-            writeJsonAtomic(file, recaps);
+            writeVersioned(file, RECAPS_SCHEMA, { ...readVersioned(file, RECAPS_SCHEMA), recaps });
             return recap;
         });
         if (!this.exists())
@@ -366,20 +409,15 @@ export class Store {
             return;
         let data;
         try {
-            data = JSON.parse(readFileSync(legacy, "utf8"));
+            data = upgrade(JSON.parse(readFileSync(legacy, "utf8")), DECISIONS_SCHEMA, legacy);
         }
         catch {
             return;
         }
-        const decisions = (data.decisions ?? []).map((d) => ({
-            ...d,
-            reasonQuality: d.status === "decided" ? d.reasonQuality ?? rateReason(d.reason) : undefined,
-            by: d.by ?? "user",
-        }));
         this.migrated = withFileLock(join(this.dir, "decisions.json"), () => {
             if (this.exists())
                 return false; // another process imported it first
-            this.save({ decisions, scenarios: data.scenarios ?? [], checks: data.checks ?? [] });
+            this.save(data);
             return true;
         });
     }

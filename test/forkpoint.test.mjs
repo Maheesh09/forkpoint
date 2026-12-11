@@ -247,7 +247,7 @@ test("MCP server: instructions, 4 capped tools, plan → letter answers → shor
     assert.equal(store.get(1).reasonQuality, "none");
     assert.equal(store.get(2).reasonQuality, "tradeoff");
     assert.equal(readProfile().topics.database.score, 2);
-    assert.equal(readProfile().topics.communication.score, 1);
+    assert.equal(readProfile().topics.communication.score, 0.5, "deciding with no reason counts half");
 
     // Asked again later: the server filters it out, no list call needed.
     const again = await call("forkpoint_plan", {
@@ -269,7 +269,7 @@ test("MCP server: instructions, 4 capped tools, plan → letter answers → shor
 
     // The learning loop.
     assert.match(await call("forkpoint_check", { action: "quiz", decision_id: 1, question: "Two tabs open: who gets the update?", result: "correct" }), /OK check #1/);
-    assert.equal(readProfile().topics.communication.score, 3);
+    assert.equal(readProfile().topics.communication.score, 1.5, "a check is level 1 evidence: one point");
     const scen = await call("forkpoint_check", { action: "scenario" });
     assert.match(scen, /⚡/);
     const sid = Number(scen.match(/scenario_id=(\d+)/)[1]);
@@ -292,8 +292,12 @@ test("MCP server: instructions, 4 capped tools, plan → letter answers → shor
 test("adaptive mode asks only about weak topics; quick mode asks only major ones", async () => {
   sandbox();
   const project = tmp();
-  for (let i = 0; i < 3; i++) record("caching", { kind: "decided", quality: "tradeoff" });
-  assert.equal(readProfile().topics.caching.score, STRONG_AT);
+  // Strong needs harder evidence on two different days: three trade-off reasons in one sitting are not enough.
+  const yesterday = new Date(Date.now() - 86_400_000);
+  for (let i = 0; i < 3; i++) record("caching", { kind: "decided", quality: "tradeoff" }, undefined, yesterday);
+  assert.deepEqual(decisionPolicy("adaptive", "caching", true), { ask: true });
+  record("caching", { kind: "scenario", verdict: "solid" });
+  assert.ok(readProfile().topics.caching.score >= STRONG_AT);
   assert.deepEqual(decisionPolicy("adaptive", "caching", true), { ask: false, reason: "strong-topic" });
   assert.deepEqual(decisionPolicy("learn", "caching", true), { ask: true });
   assert.deepEqual(decisionPolicy("quick", "auth", false), { ask: false, reason: "minor" });

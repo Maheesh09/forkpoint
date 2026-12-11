@@ -1,0 +1,5 @@
+{
+  "name": "shop",
+  "root": "/tmp/fx060/shop",
+  "remote": "https://github.com/example/shop.git"
+}

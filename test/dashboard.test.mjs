@@ -183,7 +183,10 @@ test("dashboard API: projects, profile, reviews, exports, code links, live event
     const reviewed = await call(port, "POST", `/api/decisions/2/review?${p}`, { headers: w, body: { result: "correct" } });
     assert.equal(reviewed.json.review.stage, 1);
     const profile = await call(port, "GET", "/api/profile");
-    assert.equal(profile.json.topics.find((t) => t.topic === "database").score, 2);
+    const db = profile.json.topics.find((t) => t.topic === "database");
+    assert.equal(db.score, 1, "a practice answer is level 1: one point");
+    assert.equal(db.stageName, "Knows the basics");
+    assert.match(db.next, /weighs the trade-offs/);
 
     const mode = await call(port, "POST", "/api/mode", { headers: w, body: { mode: "learn" } });
     assert.equal(mode.json.mode, "learn");

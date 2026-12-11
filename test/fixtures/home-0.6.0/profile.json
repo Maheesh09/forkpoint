@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "topics": {
+    "database": {
+      "score": 6,
+      "events": 3,
+      "updatedAt": "2026-12-11T11:01:10.913Z"
+    },
+    "auth": {
+      "score": -1,
+      "events": 1,
+      "updatedAt": "2026-12-11T11:01:10.909Z"
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-11T11:01:10.908Z",
+      "topic": "database",
+      "event": "decided (tradeoff reason)",
+      "delta": 2,
+      "project": "shop-af153911a7"
+    },
+    {
+      "at": "2026-12-11T11:01:10.909Z",
+      "topic": "auth",
+      "event": "skipped",
+      "delta": -1,
+      "project": "shop-af153911a7"
+    },
+    {
+      "at": "2026-12-11T11:01:10.910Z",
+      "topic": "database",
+      "event": "quick check correct",
+      "delta": 2,
+      "project": "shop-af153911a7"
+    },
+    {
+      "at": "2026-12-11T11:01:10.913Z",
+      "topic": "database",
+      "event": "scenario solid",
+      "delta": 2,
+      "project": "shop-af153911a7"
+    }
+  ]
+}

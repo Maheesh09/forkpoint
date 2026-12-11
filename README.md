@@ -67,18 +67,27 @@ Switch by saying it in chat (*"forkpoint quick mode"*), with `forkpoint mode qui
 
 ## Your skill profile
 
-`~/.forkpoint/profile.json` keeps a score per topic (database, auth, caching, …) across all your projects:
+`~/.forkpoint/profile.json` tracks what you have shown you understand, per topic (database, auth,
+caching, …), across all your projects. Each answer counts at one of four levels, and harder ones earn more:
 
-| Event | Score |
-|---|---|
-| Decided, the reason names a real tradeoff or constraint | +2 |
-| Decided, vague or no reason | +1 |
-| Skipped (the AI decided) | −1 |
-| Quick check correct / partial / wrong | +2 / +1 / −1 |
-| Scenario solid / partial / missed | +2 / +1 / −1 |
+| Level | Shown by | Points |
+|---|---|---|
+| 1 Knows the basics | a quick check or practice question right (partial: half) | +1 |
+| 2 Decides on real code | deciding with a vague reason (no reason: half) | +1 |
+| 3 Weighs trade-offs | deciding with a reason that names a real trade-off or constraint | +2 |
+| 4 Predicts consequences | a "what happens when…" scenario answered solidly (partial: half) | +3 |
+| | any miss: a wrong check, a skipped decision, a missed scenario | −1 |
 
-The AI rates each reason (`none`, `vague` or `tradeoff`) when it records your answer. In adaptive mode a
-topic at 6 points or more stops being asked.
+Points fade: they lose half their weight every 60 days. In adaptive mode a topic is **strong**, and
+stops being asked, only when all three hold:
+
+- 8 points or more, after fading
+- level 3 or 4 shown on at least 2 different days in the last 120 days (one good session is not enough)
+- your latest answer on the topic was not a miss
+
+So a strong topic is asked about again once it fades or you miss one. The AI rates each reason
+(`none`, `vague` or `tradeoff`) when it records your answer. The dashboard's **You** tab shows each
+topic's level and what it needs next.
 
 ## Where things live
 
@@ -91,6 +100,11 @@ topic at 6 points or more stops being asked.
     decisions.json            decisions, checks and scenarios
     recaps.json               session recaps
 ```
+
+Every file carries a format `version`. When a new Forkpoint changes a format, older files are upgraded
+the next time they are saved, and the old file is first copied to
+`~/.forkpoint/backups/format-upgrades/`. A file saved by a newer Forkpoint is never overwritten: you
+are asked to update instead.
 
 The project id comes from the git remote when there is one, so the same repo cloned twice shares one
 journal. Otherwise it comes from the folder path. A v0.2 `.forkpoint/` folder in a project is imported
