@@ -42,7 +42,7 @@ test("the plugin runs the npm package at this exact version everywhere", () => {
   assert.equal(hook[0].matcher, HOOK_MATCHER, "same tools as setup --strict");
   assert.equal(hook[0].hooks[0].command, `npx -y forkpoint-mcp@${VERSION} hook`);
   for (const skill of ["explain", "dashboard", "doctor", "mode"]) {
-    assert.match(readFileSync(`plugins/forkpoint/skills/${skill}/SKILL.md`, "utf8"), new RegExp(`^---\\nname: ${skill}\\n`));
+    assert.match(readFileSync(`plugins/forkpoint/skills/${skill}/SKILL.md`, "utf8"), new RegExp(`^---\\r?\\nname: ${skill}\\r?\\n`));
   }
 });
 
