@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
+import { fileURLToPath } from "node:url";
 import { explain, explainText } from "../dist/explain.js";
 import { startDashboard } from "../dist/dashboard.js";
 import { Store } from "../dist/store.js";
@@ -270,5 +271,45 @@ test("forkpoint_explain: brief first, then the map; saved and drawn", async () =
     assert.equal(explain(root, store).source, "ai");
   } finally {
     await client.close();
+  }
+});
+
+test("a subfolder of a repo is explained on its own; decisions stay with the repo", async () => {
+  sandbox();
+  const root = shop();
+  const whole = new Store(root);
+  const server = new Store(join(root, "server"));
+  assert.equal(server.project.id, whole.project.id, "one journal per repository");
+  assert.equal(server.focus, "server");
+  assert.equal(server.displayName, `${whole.project.name}/server`);
+  assert.equal(new Store(whole.project, "../elsewhere").focus, "", "a focus outside the project is ignored");
+  assert.equal(new Store(whole.project, "server/package.json").focus, "", "a focus must be a folder");
+
+  const m = explain(server.focusDir, server);
+  assert.ok(!m.nodes.some((n) => n.lane === "client"), "the React front end in web/ is not part of server/");
+  assert.ok(m.nodes.some((n) => n.id === "api"));
+
+  // Maps are saved per folder, so mapping server/ doesn't replace the whole project's map.
+  const { map } = checkMap(server.focusDir, aiMapSchema.parse({ summary: "The API on its own", nodes: [{ id: "api", label: "API", lane: "server", kind: "route", role: "Routes", files: ["src/routes/orders.ts"] }], edges: [], flows: [] }));
+  server.saveExplainMap({ version: 1, map, at: new Date().toISOString(), warnings: [] });
+  assert.equal(server.explainMap().map.summary, "The API on its own");
+  assert.equal(whole.explainMap(), undefined);
+  assert.equal(Store.byId(whole.project.id, "server").explainMap().map.summary, "The API on its own");
+
+  // The CLI accepts --root DIR and --root=DIR.
+  const cli = (args) => spawnSync(process.execPath, [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), ...args], { encoding: "utf8", env: process.env });
+  for (const args of [["--root", join(root, "server")], [`--root=${join(root, "server")}`]]) {
+    const out = cli(["explain", ...args, "--text"]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /The API on its own/);
+  }
+
+  // The page asks with ?project=…&focus=…
+  const { url, server: http } = await startDashboard({ port: 0 });
+  try {
+    const res = await fetch(`${url}/api/explain?project=${whole.project.id}&focus=server`);
+    assert.equal((await res.json()).summary, "The API on its own");
+  } finally {
+    http.close();
   }
 });

@@ -232,7 +232,7 @@
 <script>
 const SVGNS = "http://www.w3.org/2000/svg";
 const params = new URLSearchParams(location.search);
-const projectQ = params.get("project") ? "?project=" + encodeURIComponent(params.get("project")) : "";
+const projectQ = params.get("project") ? "?project=" + encodeURIComponent(params.get("project")) + (params.get("focus") ? "&focus=" + encodeURIComponent(params.get("focus")) : "") : "";
 const app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ticks = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");

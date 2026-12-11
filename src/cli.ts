@@ -46,7 +46,10 @@ Used by your tools:
   forkpoint hook                    Claude Code PreToolUse hook (setup --strict).
 `;
 
+/** The value of `--name value` or `--name=value`. */
 function flag(args: string[], name: string): string | undefined {
+  const inline = args.find((a) => a.startsWith(`${name}=`));
+  if (inline) return inline.slice(name.length + 1);
   const i = args.indexOf(name);
   return i !== -1 ? args[i + 1] : undefined;
 }
@@ -149,20 +152,20 @@ async function main(): Promise<void> {
           fail(`could not read ${mapFile}: ${err instanceof Error ? err.message : err}`);
         }
         if (!parsed.success) fail(`${mapFile} is not a valid map:\n${parsed.error.issues.slice(0, 12).map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`);
-        const checked = checkMap(store.root, parsed.data);
+        const checked = checkMap(store.focusDir, parsed.data);
         for (const p of checked.errors.concat(checked.warnings)) console.log(`  ! ${p}`);
         store.saveExplainMap({ version: 1, map: checked.map, at: new Date().toISOString(), commit: headCommit(store.root), by: "file", warnings: checked.warnings });
         console.log(`Saved the map: ${checked.map.nodes.length} parts, ${checked.map.flows.length} flow(s).`);
       }
       if (args.includes("--json") || args.includes("--text")) {
-        const model = explain(store.root, store);
+        const model = explain(store.focusDir, store);
         return console.log(args.includes("--json") ? JSON.stringify(model, null, 2) : explainText(model));
       }
       const port = Number(flag(args, "--port") ?? 4777);
       if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`invalid port "${flag(args, "--port")}".`);
-      const { url } = await startDashboard({ port, project: store.exists() ? store.project.id : undefined, explainRoot: store.root });
+      const { url } = await startDashboard({ port, project: store.exists() ? store.project.id : undefined, explainRoot: store.focusDir });
       const page = `${url}/explain`;
-      console.log(`How ${store.project.name} works: ${page}\nPress Ctrl+C to stop.`);
+      console.log(`How ${store.displayName} works: ${page}\nPress Ctrl+C to stop.`);
       if (!store.explainMap()) console.log(`\nThis is a quick scan. For the full map, ask your AI assistant: "Map this project with Forkpoint".`);
       if (!args.includes("--no-open")) openInBrowser(page);
       return;

@@ -33,9 +33,9 @@ export function stateOf(store) {
         stats: stats(decisions, scenarios, checks),
     };
 }
-function storeOf(query, fallback) {
+function storeOf(query, fallback, focus) {
     const id = query.get("project") || fallback || listProjects()[0]?.id;
-    const store = id ? Store.byId(id) : undefined;
+    const store = id ? Store.byId(id, focus) : undefined;
     if (!store)
         throw new HttpError(404, "No project yet. Make a decision with your AI assistant first.");
     return store;
@@ -80,9 +80,10 @@ export async function handleApi(method, path, query, body, fallbackProject, expl
     }
     if (path === "/api/explain" || path === "/api/explain/note") {
         // The folder comes from the command line or a known journal, never from the page, so a page can't read other folders.
-        const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject) : new Store(explainRoot);
+        // A focus (subfolder) is checked by the Store: it must be a folder inside the project.
+        const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject, query.get("focus") ?? undefined) : new Store(explainRoot);
         if (method === "GET" && path === "/api/explain")
-            return explain(store.root, store);
+            return explain(store.focusDir, store);
         if (method === "POST") {
             const node = typeof body?.node === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(body.node) ? body.node : "";
             if (!node)

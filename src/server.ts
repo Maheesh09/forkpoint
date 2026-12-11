@@ -185,8 +185,10 @@ export function createServer(opts: ServerOptions = {}): McpServer {
         http.unref();
         return url;
       });
-      return `${await explainUrl}/explain?project=${encodeURIComponent(store.project.id)}`;
+      const focus = store.focus ? `&focus=${encodeURIComponent(store.focus)}` : "";
+      return `${await explainUrl}/explain?project=${encodeURIComponent(store.project.id)}${focus}`;
     } catch {
+      explainUrl = undefined; // try again on the next call instead of failing for the life of the server
       return "";
     }
   };
@@ -205,8 +207,8 @@ export function createServer(opts: ServerOptions = {}): McpServer {
     async ({ map, project_path }) => {
       const store = await storeFor(project_path);
       if (typeof store === "string") return text(store);
-      if (!map) return text(mapBrief(store.project.name, scanFacts(store.root), store.explainMap()));
-      const checked = checkMap(store.root, map);
+      if (!map) return text(mapBrief(store.displayName, scanFacts(store.focusDir), store.explainMap()));
+      const checked = checkMap(store.focusDir, map);
       const usable = checked.map.nodes.length > 0 && (checked.map.flows.length > 0 || map.flows.length === 0);
       if (!usable) return text(`Not saved. Fix these and send the whole map again:\n- ${checked.errors.concat(checked.warnings).join("\n- ")}`);
       store.saveExplainMap({ version: 1, map: checked.map, at: new Date().toISOString(), commit: headCommit(store.root), by: server.server.getClientVersion()?.name, warnings: checked.warnings });

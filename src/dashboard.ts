@@ -44,9 +44,9 @@ export function stateOf(store: Store) {
   };
 }
 
-function storeOf(query: URLSearchParams, fallback?: string): Store {
+function storeOf(query: URLSearchParams, fallback?: string, focus?: string): Store {
   const id = query.get("project") || fallback || listProjects()[0]?.id;
-  const store = id ? Store.byId(id) : undefined;
+  const store = id ? Store.byId(id, focus) : undefined;
   if (!store) throw new HttpError(404, "No project yet. Make a decision with your AI assistant first.");
   return store;
 }
@@ -92,8 +92,9 @@ export async function handleApi(method: string, path: string, query: URLSearchPa
 
   if (path === "/api/explain" || path === "/api/explain/note") {
     // The folder comes from the command line or a known journal, never from the page, so a page can't read other folders.
-    const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject) : new Store(explainRoot);
-    if (method === "GET" && path === "/api/explain") return explain(store.root, store);
+    // A focus (subfolder) is checked by the Store: it must be a folder inside the project.
+    const store = query.get("project") || !explainRoot ? storeOf(query, fallbackProject, query.get("focus") ?? undefined) : new Store(explainRoot);
+    if (method === "GET" && path === "/api/explain") return explain(store.focusDir, store);
     if (method === "POST") {
       const node = typeof body?.node === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(body.node) ? body.node : "";
       if (!node) throw new HttpError(400, "node is required");
