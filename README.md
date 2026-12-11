@@ -120,7 +120,23 @@ or the folder it was started in (never your home or a system folder).
 `forkpoint setup --strict` also adds a Claude Code hook (in `~/.claude/settings.json`) that blocks file
 edits while a decision waits for you, and blocks installing a package (`npm i`, `pip install`,
 `dotnet add package`, `go get`, `cargo add`, …) that no decision covers. It only acts in projects that
-already have a Forkpoint journal.
+already have a Forkpoint journal. It also blocks installing something that goes against a decision
+(say `mongoose` when you chose PostgreSQL) until you say whether you changed your mind.
+
+## When the code drifts from a decision
+
+You chose PostgreSQL, and a month later `mongoose` shows up in `package.json`. Or the package that
+implements a choice is removed. Forkpoint compares your decisions with the project's dependency
+manifests (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `*.csproj`,
+compose files) and asks you one question: **was this on purpose?**
+
+- **Yes, I changed my mind:** say what the project uses now and why. That becomes a new decision that
+  replaces the old one. The old one stays in the journal as history and stops counting in your score.
+- **No, keep it:** the decision stays, and Forkpoint stops asking about that change. Undo it in the code.
+
+You see the question in the VS Code / Cursor extension when a manifest changes, at the top of the
+dashboard's "Do this next", in `forkpoint doctor`, and in your AI chat (Forkpoint adds it to its tool
+replies, and the AI asks you).
 
 ## Dashboard
 
@@ -182,7 +198,7 @@ the essentials, so nothing is written into your project. Four small tools, short
 | Tool | Purpose |
 |---|---|
 | `forkpoint_plan` | At the start of a task: the batch of decisions (max 4, max 3 options, one line each). The server drops ones already decided and ones on topics you know, and returns the block to show |
-| `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, or link files to a decision |
+| `forkpoint_decide` | Record answers (letters are mapped to option names), raise one new mid-build decision, link files to a decision, or record your answer to drift (`drift`: on purpose or not) |
 | `forkpoint_check` | `quiz`, `scenario`, `defend`, `recap`, `mode` |
 | `forkpoint_explain` | For a project you already built. Without `map`: what to read and the facts Forkpoint found (folders, packages, routes). With `map` (parts, decisions, groups, edges, flows): checks it against the files, saves it and returns the walkthrough link |
 

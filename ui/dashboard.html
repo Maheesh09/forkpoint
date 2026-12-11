@@ -109,6 +109,7 @@
   .tag.auto { background: var(--auto-soft); color: var(--auto); } .tag.auto::before { background: var(--auto); border-radius: 1px; transform: rotate(45deg); width: 6px; height: 6px; }
   .tag.pending { background: var(--signal-soft); color: var(--signal); } .tag.pending::before { border: 2px solid var(--signal); width: 4px; height: 4px; }
   .tag.plain { background: var(--rule); color: var(--ink-2); font-weight: 500; } .tag.plain::before { display: none; }
+  .tag.drift { background: var(--signal-soft); color: var(--signal); } .tag.drift::before { border: 2px solid var(--signal); border-radius: 1px; width: 4px; height: 4px; transform: rotate(45deg); }
   .tag.solid { background: var(--own-soft); color: var(--own); } .tag.solid::before { background: var(--own); }
   .tag.partial { background: var(--thin-soft); color: var(--thin); } .tag.partial::before { background: var(--thin); }
   .tag.missed { background: var(--ai-soft); color: var(--ai); } .tag.missed::before { border: 1.5px dashed var(--ai); width: 5px; height: 5px; }
@@ -180,6 +181,8 @@
   .fork .reason { grid-column: 2 / 4; margin: 8px 0 0; font-size: 14px; color: var(--ink-2); max-width: 75ch; }
   .fork .reason q { color: var(--ink); font-style: italic; }
   .fork.pending .reason { color: var(--signal); font-weight: 600; }
+  .fork.old { opacity: 0.62; }
+  .fork.old .title { text-decoration: line-through; text-decoration-color: var(--ink-3); text-decoration-thickness: 1px; }
   .here { display: flex; align-items: center; gap: 12px; font: 500 12px var(--mono); color: var(--ink-3); padding-left: 10px; }
   .here::before { content: ""; width: 14px; height: 2px; background: var(--rule-2); }
   .more { margin: 4px 0 0 48px; }
@@ -197,7 +200,7 @@
   .empty svg { width: 64px; height: 64px; color: var(--rule-2); margin-bottom: 8px; }
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
   .toolbar input[type=search] { flex: 1; min-width: 200px; }
-  select, input[type=search], textarea { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink); }
+  select, input[type=search], input[type=text], textarea { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink); }
   textarea { width: 100%; min-height: 96px; resize: vertical; line-height: 1.5; }
   textarea:focus, select:focus, input:focus { outline: 2px solid var(--signal); outline-offset: -1px; }
   .back { display: inline-block; margin-bottom: 16px; font-size: 14px; }
@@ -217,6 +220,18 @@
   .bigfork .opt strong { font-family: var(--serif); font-size: 16px; }
   .trunk-start { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); margin: 0 0 -2px 1px; position: relative; z-index: 3; }
 
+  /* Drift: the code moved away from the decision. One card, one question. */
+  .drift-card { border-left: 4px solid var(--signal); margin: 18px 0 8px; }
+  .drift-card h2 { margin: 0 0 10px; font-size: 18px; }
+  .changes { list-style: none; margin: 0 0 14px; padding: 0; }
+  .changes li { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 14.5px; }
+  .changes .sign { font: 600 14px var(--mono); width: 14px; color: var(--ink-2); flex: none; }
+  .drift-card .ask { font: 600 16px var(--serif); margin: 0; }
+  .drift-form { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+  .drift-form[hidden] { display: none; }
+  .drift-form label { display: grid; gap: 5px; font-size: 13.5px; color: var(--ink-2); }
+  .drift-form input { max-width: 320px; }
+  .drift-form textarea { min-height: 76px; }
   .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
   .meter { height: 8px; border-radius: 2px; background: var(--rule); overflow: hidden; margin-top: 8px; }
   .meter i { display: block; height: 100%; }
@@ -412,7 +427,7 @@ function paintNav() {
   document.querySelectorAll("nav a[data-tab]").forEach((a) => {
     const on = a.dataset.tab === TAB_OF[view.tab];
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-    const n = a.dataset.tab === "practice" ? due : a.dataset.tab === "decisions" ? pending : 0;
+    const n = a.dataset.tab === "practice" ? due : a.dataset.tab === "decisions" ? pending + (state && state.drift ? state.drift.length : 0) : 0;
     const label = a.textContent.replace(/\d+$/, "").trim();
     a.innerHTML = esc(label) + (n ? `<span class="count" aria-label="${n} need you">${n}</span>` : "");
   });
@@ -455,6 +470,9 @@ function nextSteps() {
   for (const d of ds.filter((x) => x.status === "pending")) {
     steps.push({ what: `Answer #${d.id} in your AI chat`, why: `"${esc(d.title)}" is waiting. Reply with the letter of the option you want and one line on why.`, action: `<a class="btn ghost" href="#decisions/${d.id}">See the options</a>` });
   }
+  for (const x of state.drift || []) {
+    steps.push({ what: `Check #${x.decisionId}: the code changed`, why: driftWhy(x) + " Was that on purpose?", action: `<a class="btn ghost" href="#decisions/${x.decisionId}">Answer</a>` });
+  }
   if (state.stats.due) {
     steps.push({ what: `Review ${plural(state.stats.due, "decision")} from memory`, why: "Weak decisions come back after 1, 3 and 7 days. Two minutes each.", action: `<a class="btn ghost" href="#practice">Start review</a>` });
   }
@@ -488,18 +506,31 @@ function forkBlock(d, { link = true } = {}) {
   const who = d.status === "skipped" ? "AI picked" : d.by === "auto" ? "auto" : "you";
   const branches = d.options.map((o) => `<li class="${took(o) ? "took" : ""}"><span class="opt-name">${esc(o.name)}</span>${took(o) ? `<span class="who">← ${who}</span>` : ""}<span class="opt-why">${esc(tradeoff(o))}</span></li>`).join("")
     + (!anyTook && chosenName ? `<li class="took"><span class="opt-name">${esc(chosenName)}</span><span class="who">← ${who}</span></li>` : "");
-  const reason = d.status === "pending" ? `Waiting for your answer in the AI chat.`
+  const drift = driftOf(d.id);
+  const reason = d.supersededBy ? `You changed this: replaced by #${d.supersededBy}.`
+    : drift ? `${driftWhy(drift)} Was that on purpose?`
+    : d.status === "pending" ? `Waiting for your answer in the AI chat.`
     : d.status === "skipped" ? `You skipped this, so the AI chose. You haven't said why it's right.`
     : d.by === "auto" ? `Decided for you because you know ${esc(d.category)} well.${d.reason ? ` <q>${esc(d.reason)}</q>` : ""}`
     : d.reason ? `Your reason: <q>${esc(d.reason)}</q>` : `No reason recorded.`;
   const tagName = link ? "a" : "div";
-  return `<${tagName} class="fork ${d.strength}" ${link ? `href="#decisions/${d.id}"` : ""} aria-label="${link ? `Decision ${d.id}: ${esc(d.title)}. ${strengthLabel[d.strength]}` : ""}">
+  const status = d.supersededBy ? tag("plain", `Replaced by #${d.supersededBy}`) : drift ? tag("drift", "Code changed") : tag(d.strength, strengthLabel[d.strength]);
+  return `<${tagName} class="fork ${d.strength}${d.supersededBy ? " old" : ""}" ${link ? `href="#decisions/${d.id}"` : ""} aria-label="${link ? `Decision ${d.id}: ${esc(d.title)}. ${d.supersededBy ? `Replaced by #${d.supersededBy}` : drift ? "The code changed" : strengthLabel[d.strength]}` : ""}">
     <span class="node" aria-hidden="true"></span>
     <div class="head"><span class="id">#${d.id}</span><span class="title">${esc(d.title)}</span></div>
-    <div class="meta">${tag("plain", d.category)}${tag(d.strength, strengthLabel[d.strength])}</div>
+    <div class="meta">${tag("plain", d.category)}${status}</div>
     <ul class="branches" aria-label="Options">${branches}</ul>
     <p class="reason">${reason}</p>
   </${tagName}>`;
+}
+/** Unanswered drift for a decision: the code no longer matches it. */
+const driftOf = (id) => (state.drift || []).find((x) => x.decisionId === id);
+/** "You chose PostgreSQL, but mongoose was added in package.json." in plain words, as HTML. */
+function driftWhy(x) {
+  const list = (names) => names.map((n) => `<span class="mono">${esc(n)}</span>`).join(", ");
+  const added = x.added.length ? `${list(x.added.map((a) => a.name))} ${x.added.length === 1 ? "was" : "were"} added` : "";
+  const removed = x.removed.length ? `${list(x.removed)} ${x.removed.length === 1 ? "was" : "were"} removed` : "";
+  return `You chose ${esc(x.chosen)}, but ${[added, removed].filter(Boolean).join(" and ")}.`;
 }
 function sameName(a, b) {
   a = (a || "").toLowerCase(); b = (b || "").toLowerCase();
@@ -513,7 +544,7 @@ function decisionsHome() {
   if (!s.total) {
     return `<div class="empty">${FORK_ICON}<h1>${esc(p.name)} has no forks yet</h1><p>Build something with your AI assistant. When it reaches a real design choice it stops and asks you, and that choice shows up here as a fork in your project's path.</p>${lastUsed() ? `<p class="note">${lastUsed()}, so it's connected.</p>` : ""}</div>`;
   }
-  const ds = state.decisions;
+  const ds = state.decisions.filter((d) => !d.supersededBy);
   const resolved = ds.filter((d) => d.status !== "pending");
   const order = { strong: 0, auto: 1, weak: 2, gap: 3 };
   const strip = [...resolved].sort((a, b) => order[a.strength] - order[b.strength]);
@@ -589,9 +620,10 @@ function decisionDetail(d) {
   const who = d.status === "skipped" ? "The AI picked this" : d.by === "auto" ? "Picked automatically" : "You picked this";
   return `<div class="fork-page ${d.strength}" style="--b:${{ strong: "var(--own)", weak: "var(--thin)", gap: "var(--ai)", auto: "var(--auto)", pending: "var(--signal)" }[d.strength]}">
     <a class="link back" href="#decisions">← All decisions</a>
-    <div class="eyebrow">#${d.id} · ${esc(d.category)} · ${fmtDate(d.decidedAt || d.createdAt)}${d.source === "editor" ? " · recorded from the editor" : ""}</div>
+    <div class="eyebrow">#${d.id} · ${esc(d.category)} · ${fmtDate(d.decidedAt || d.createdAt)}${d.source === "editor" ? " · recorded from the editor" : ""}${d.supersedes ? ` · replaces <a class="link" href="#decisions/${d.supersedes}">#${d.supersedes}</a>` : ""}</div>
     <h1>${esc(d.title)}</h1>
     <p>${tag(d.strength, strengthLabel[d.strength])}${d.context ? ` <span class="note">${esc(d.context)}</span>` : ""}</p>
+    ${d.supersededBy ? `<div class="card">You changed this decision. It was replaced by <a class="link" href="#decisions/${d.supersededBy}">#${d.supersededBy}${(() => { const n = state.decisions.find((x) => x.id === d.supersededBy); return n ? `: ${esc(n.chosen)}` : ""; })()}</a>. It stays here as history.</div>` : driftCard(d)}
 
     <h3>The fork</h3>
     <div class="trunk-start" aria-hidden="true"></div>
@@ -614,6 +646,31 @@ function decisionDetail(d) {
       <button class="btn ghost" data-scenario="${d.id}">What-if scenario</button></div>` : ""}
     ${scen.length ? `<h3>Scenarios from this decision</h3><div class="rows">${scen.map(scenarioRow).join("")}</div>` : ""}
   </div>`;
+}
+
+/** The code moved away from this decision: say what changed, ask once, record the answer. */
+function driftCard(d) {
+  const x = driftOf(d.id);
+  if (!x) return "";
+  const chosen = esc(x.chosen);
+  return `<section class="card drift-card" aria-labelledby="drift-h">
+    <h2 id="drift-h">The code changed since you decided this</h2>
+    <ul class="changes">
+      ${x.added.map((a) => `<li><span class="sign" aria-label="added">+</span><span><span class="mono">${esc(a.name)}</span> added in ${esc(a.file)}${a.tech && a.tech.toLowerCase() !== a.name.toLowerCase() ? ` <span class="note">(${esc(a.tech)})</span>` : ""}</span></li>`).join("")}
+      ${x.removed.map((n) => `<li><span class="sign" aria-label="removed">−</span><span><span class="mono">${esc(n)}</span> removed</span></li>`).join("")}
+    </ul>
+    <p class="ask">You chose ${chosen}. Was this change on purpose?</p>
+    <div class="actions" id="drift-buttons">
+      <button class="btn signal" data-drift-yes>Yes, I changed my mind</button>
+      <button class="btn ghost" data-drift-no="${d.id}">No, keep ${chosen}</button>
+    </div>
+    <div class="drift-form" id="drift-form" hidden>
+      <label>What does the project use now?<input type="text" id="drift-now" maxlength="80" value="${esc(x.now || "")}" placeholder="e.g. MongoDB"></label>
+      <label>Why the change? Your own words.<textarea id="drift-reason" placeholder="What made ${chosen} the wrong fit? What do you give up by switching?"></textarea></label>
+      <div class="actions" style="margin-top:0"><button class="btn" data-drift-save="${d.id}">Save the new decision</button><button class="link" data-drift-cancel>Cancel</button>
+        <span class="note">#${d.id} stays in the history, marked as replaced.</span></div>
+    </div>
+  </section>`;
 }
 
 async function loadCode(d) {
@@ -807,6 +864,27 @@ function bind() {
   app.querySelectorAll("[data-grade]").forEach((el) => el.addEventListener("click", async () => {
     try { await api("POST", q(`/api/decisions/${practice.decision.id}/review`), { result: el.dataset.grade }); practice.graded = true; toast("Saved. It comes back when it's due."); await refresh(true); }
     catch (e) { toast(e.message); }
+  }));
+  const yes = app.querySelector("[data-drift-yes]");
+  if (yes) yes.addEventListener("click", () => {
+    document.getElementById("drift-buttons").hidden = true;
+    document.getElementById("drift-form").hidden = false;
+    document.getElementById("drift-now").focus();
+  });
+  const cancel = app.querySelector("[data-drift-cancel]");
+  if (cancel) cancel.addEventListener("click", () => {
+    document.getElementById("drift-form").hidden = true;
+    document.getElementById("drift-buttons").hidden = false;
+  });
+  app.querySelectorAll("[data-drift-no]").forEach((el) => el.addEventListener("click", async () => {
+    try { await api("POST", q(`/api/decisions/${el.dataset.driftNo}/drift`), { intentional: false }); toast("Kept. Undo the change so the code matches it again."); await refresh(true); }
+    catch (e) { toast(e.message); }
+  }));
+  app.querySelectorAll("[data-drift-save]").forEach((el) => el.addEventListener("click", async () => {
+    try {
+      const r = await api("POST", q(`/api/decisions/${el.dataset.driftSave}/drift`), { intentional: true, now: document.getElementById("drift-now").value, reason: document.getElementById("drift-reason").value });
+      document.activeElement.blur(); await refresh(true); toast(`Saved as #${r.next.id}`); go("decisions", r.next.id);
+    } catch (e) { toast(e.message); }
   }));
   const search = document.getElementById("search");
   if (search) search.addEventListener("input", () => {

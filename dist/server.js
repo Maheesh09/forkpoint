@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { startDashboard } from "./dashboard.js";
+import { answerDrift, driftNote, findDrift } from "./drift.js";
 import { detectProject, rootUriToPath } from "./detect.js";
 import { scanFacts } from "./explain.js";
 import { aiMapSchema, checkMap, headCommit, mapBrief } from "./explain-map.js";
@@ -21,6 +22,7 @@ export const INSTRUCTIONS = `Forkpoint: the user makes the design decisions; you
 3. After each step, add a two-line why-note linking the code to the user's decision (#id).
 4. After a feature, if Forkpoint listed its topic for checks, ask one short recall question and log it (forkpoint_check quiz).
 5. At the end, give a 3-line recap and save it (forkpoint_check recap).
+6. If a reply reports drift, ask the user if the change was on purpose; record it (forkpoint_decide drift).
 Never bundle two choices into one question. Naming, formatting and small fixes are not decisions.`;
 const LIMITS = { title: 80, name: 40, tradeoff: 90, reason: 600 };
 const optionSchema = z.object({
@@ -84,14 +86,16 @@ export function createServer(opts = {}) {
         const store = await storeFor(project_path, "forkpoint_plan");
         if (typeof store === "string")
             return text(store);
-        return text(plan(store, decisions, task));
+        return text(withDrift(store, plan(store, decisions, task)));
     });
     server.registerTool("forkpoint_decide", {
         title: "Record answers or raise a new decision",
         description: "Record the user's answers: id plus the reply as given (a letter like 'B' is enough, 'skip' lets you decide). " +
             "Copy any reason in their own words and rate it: none, vague, or tradeoff (it names a real tradeoff or constraint). " +
             "To raise one genuinely new decision mid-build, pass `raise`, show the returned block and wait. " +
-            "Pass `link` to note which files implement a decision.",
+            "Pass `link` to note which files implement a decision. " +
+            "When Forkpoint reports drift, pass `drift` with the user's answer: intentional true (with now and reason) " +
+            "records a new decision that replaces the old one; false keeps the decision.",
         inputSchema: {
             answers: z
                 .array(z.object({
@@ -104,9 +108,18 @@ export function createServer(opts = {}) {
                 .optional(),
             raise: decisionSchema.optional(),
             link: z.object({ id: z.number().int(), files: z.array(z.string().max(300)).min(1).max(20) }).optional(),
+            drift: z
+                .object({
+                id: z.number().int().describe("The decision the code drifted from"),
+                intentional: z.boolean().describe("true: the user changed their mind. false: keep the decision, undo the change"),
+                now: z.string().max(LIMITS.name).optional().describe("What the project uses now, e.g. 'MongoDB'. Needed when intentional"),
+                reason: z.string().max(LIMITS.reason).optional().describe("Why they changed, in their own words"),
+                quality: z.enum(["none", "vague", "tradeoff"]).optional(),
+            })
+                .optional(),
             project_path: projectPath,
         },
-    }, async ({ answers, raise, link, project_path }) => {
+    }, async ({ answers, raise, link, drift, project_path }) => {
         const store = await storeFor(project_path, "forkpoint_decide");
         if (typeof store === "string")
             return text(store);
@@ -123,7 +136,11 @@ export function createServer(opts = {}) {
                 out.push(`OK linked ${link.files.length} file(s) to #${link.id}.`);
             }
         }
-        return text(out.join("\n") || "Nothing to record. Pass answers, raise or link.");
+        if (drift)
+            out.push(recordDrift(store, drift));
+        if (!out.length)
+            return text("Nothing to record. Pass answers, raise, link or drift.");
+        return text(withDrift(store, out.join("\n")));
     });
     server.registerTool("forkpoint_check", {
         title: "Learning loop: checks, scenarios, defence, recap, mode",
@@ -201,6 +218,35 @@ export function createServer(opts = {}) {
             "\nIt shows the map and plays each flow. Offer to go through the inferred reasons with them.");
     });
     return server;
+}
+/** Add any unanswered drift to a tool reply, so the AI asks the user about it. */
+function withDrift(store, reply) {
+    let note = "";
+    try {
+        note = driftNote(findDrift(store));
+    }
+    catch {
+        // a hint, never a reason to fail the call
+    }
+    return note ? `${reply}\n\n${note}` : reply;
+}
+function recordDrift(store, a) {
+    const d = store.get(a.id);
+    if (!d)
+        return `No decision #${a.id}.`;
+    if (d.supersededBy)
+        return `#${a.id} was already replaced by #${d.supersededBy}.`;
+    if (!a.intentional) {
+        answerDrift(store, a.id, { intentional: false });
+        return `OK keeping #${a.id} (${d.chosen ?? d.aiRecommendation}). Undo the change so the code matches it again.`;
+    }
+    if (!a.now?.trim())
+        return `Ask the user what the project uses now instead of ${d.chosen ?? "the old choice"}, then pass it as now.`;
+    const r = answerDrift(store, a.id, { intentional: true, now: a.now, reason: a.reason, reasonQuality: a.quality ?? (a.reason ? undefined : "none"), source: "ai" });
+    if (!("next" in r))
+        return `OK keeping #${a.id}.`;
+    record(r.next.category, { kind: "decided", quality: r.next.reasonQuality ?? "none" }, store.project.id);
+    return `OK #${r.next.id} → ${r.next.chosen} replaces #${a.id} (${r.old.chosen ?? r.old.aiRecommendation}).`;
 }
 const MODE_NOTE = {
     quick: "Only major decisions are asked; no checks.",

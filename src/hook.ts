@@ -1,3 +1,4 @@
+import { conflicts } from "./drift.js";
 import { isUnsafeProjectDir } from "./home.js";
 import { Store } from "./store.js";
 
@@ -89,6 +90,17 @@ export function evaluate(input: HookInput, store: Store): HookResult {
 
   if (tool === "Bash") {
     const packages = installedPackages(String(input.tool_input?.command ?? ""));
+    const against = conflicts(store, packages);
+    if (against.length) {
+      const { decision: d, name, tech } = against[0];
+      return {
+        block: true,
+        message:
+          `Forkpoint: "${name}" (${tech}) goes against decision #${d.id} ("${d.title}": ${d.status === "skipped" ? d.aiRecommendation : d.chosen}). ` +
+          `Ask the user whether they want to change that decision. If yes, record it with forkpoint_decide drift ` +
+          `(id ${d.id}, intentional true, now, reason) and run the install again. If not, keep ${d.chosen ?? d.aiRecommendation}.`,
+      };
+    }
     const uncovered = packages.filter((p) => !store.covers(p));
     if (uncovered.length) {
       return {

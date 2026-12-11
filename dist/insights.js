@@ -37,7 +37,9 @@ function decisionPoints(d) {
     return (d.reasonQuality ?? rateReason(d.reason)) === "none" ? 0.25 : 0.5;
 }
 const RESULT_POINTS = { correct: 1, solid: 1, partial: 0.5, wrong: 0, missed: 0 };
-export function stats(decisions, scenarios, checks = [], now = Date.now()) {
+export function stats(all, scenarios, checks = [], now = Date.now()) {
+    // A decision the user later replaced is history: only the one that holds now counts.
+    const decisions = all.filter((d) => !d.supersededBy);
     // Auto-decided decisions are on topics the user already knows: they neither help nor hurt.
     const counted = decisions.filter((d) => d.status !== "pending" && strength(d) !== "auto");
     const count = (s) => decisions.filter((d) => strength(d) === s).length;
@@ -97,7 +99,7 @@ export const REVIEW_DAYS = [1, 3, 7];
 const DAY = 86_400_000;
 /** Only decisions the user could not defend well enter the review cycle. */
 export function needsReview(d) {
-    if (d.status === "pending" || d.by === "auto")
+    if (d.status === "pending" || d.by === "auto" || d.supersededBy)
         return false;
     if (d.status === "skipped")
         return true;

@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { existsSync } from "node:fs";
+import { findDrift } from "./drift.js";
 import { editorRegistrations, forkpointHome, isUnsafeProjectDir, readConfig } from "./home.js";
 import { cliCommand, detect, launchCommand, legacyFiles, claudeCli } from "./setup.js";
 import { legacyFolder, Store, timeAgo } from "./store.js";
@@ -70,6 +71,14 @@ export async function doctor(cwd = process.cwd(), opts = {}) {
                 title: "Your AI hasn't called Forkpoint in this project yet",
                 detail: "Ask it to build something with a real design choice. If it never stops to ask you, restart the AI tool so it loads Forkpoint, and check that its tool list shows forkpoint_plan.",
             });
+        // Decisions the code no longer matches.
+        for (const d of findDrift(store).slice(0, 5)) {
+            out.push({
+                ok: "warn",
+                title: `The code no longer matches decision #${d.decisionId} (${d.title})`,
+                detail: `${d.summary} Was that on purpose? Answer in the dashboard (\`${cli} dashboard\`) or ask your AI to check Forkpoint drift.`,
+            });
+        }
         const legacy = legacyFolder(store.root);
         const leftovers = legacyFiles(store.root);
         if (legacy || leftovers.length) {

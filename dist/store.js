@@ -207,6 +207,68 @@ export class Store {
             d.reviews = [...(d.reviews ?? []), { at: new Date().toISOString(), result }].slice(-20);
         });
     }
+    /**
+     * Replace a decision the code drifted from with a new one: same question, the new choice and the user's
+     * reason. The old decision is kept as history and points to the new one. Both change in one locked write.
+     */
+    supersede(id, update) {
+        return this.update((data) => {
+            const old = data.decisions.find((d) => d.id === id);
+            if (!old)
+                throw new Error(`No decision with id ${id}`);
+            if (old.status === "pending")
+                throw new Error(`Decision #${id} is still pending`);
+            if (old.supersededBy)
+                throw new Error(`Decision #${id} was already replaced by #${old.supersededBy}`);
+            const chosen = update.chosen.trim();
+            if (!chosen)
+                throw new Error("Say what the project uses now");
+            const before = old.status === "skipped" ? old.aiRecommendation : old.chosen;
+            const reason = update.reason?.trim() || undefined;
+            const now = new Date().toISOString();
+            // Keep the tradeoffs recorded on the old fork when the new choice was one of its options.
+            const known = (name) => {
+                const o = old.options.find((x) => sameChoice(x.name, name));
+                return o ? { ...o, name } : { name };
+            };
+            const options = [known(chosen), ...(before && !sameChoice(before, chosen) ? [known(before)] : [])];
+            const next = {
+                id: nextId(data.decisions),
+                slug: old.slug,
+                title: old.title,
+                category: old.category,
+                context: `Changed from ${before ?? "the earlier choice"} (#${old.id}) after the code changed.`,
+                options,
+                keywords: [...new Set([...(update.keywords ?? []), chosen])].slice(0, 8),
+                status: "decided",
+                chosen,
+                reason,
+                reasonQuality: update.reasonQuality ?? rateReason(reason),
+                by: "user",
+                major: old.major,
+                files: old.files,
+                createdAt: now,
+                decidedAt: now,
+                source: update.source,
+                supersedes: old.id,
+            };
+            data.decisions.push(next);
+            old.supersededBy = next.id;
+            return { old, next };
+        });
+    }
+    /** Follow "replaced by" links to the decision that holds now. */
+    current(d) {
+        const all = this.all();
+        let at = d;
+        for (let i = 0; at.supersededBy && i < 50; i++) {
+            const next = all.find((x) => x.id === at.supersededBy);
+            if (!next)
+                break;
+            at = next;
+        }
+        return at;
+    }
     mutate(id, edit) {
         return this.update((data) => {
             const decision = data.decisions.find((d) => d.id === id);
@@ -294,7 +356,8 @@ export class Store {
             if (score >= 0.55 && (!best || score > best.score))
                 best = { d, score };
         }
-        return best?.d;
+        // A decision the user later changed: the question is answered by the newest one.
+        return best ? this.current(best.d) : undefined;
     }
     /** Import a v0.2 `.forkpoint/` folder from the project, once. */
     migrateLegacy() {
