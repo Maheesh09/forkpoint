@@ -204,16 +204,19 @@ export function withFileLock(file, update, timeoutMs = 5000) {
             break;
         }
         catch (err) {
-            if (err.code !== "EEXIST")
+            // Windows answers EPERM (not EEXIST) while another process is still deleting the lock file.
+            if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(err.code ?? ""))
                 throw err;
+            let age = 0;
             try {
-                if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS) {
-                    rmSync(lock, { force: true });
-                    continue;
-                }
+                age = Date.now() - statSync(lock).mtimeMs;
             }
             catch {
-                continue; // released between the open and the stat
+                // released between the open and the stat: try again after the short wait
+            }
+            if (age > STALE_LOCK_MS) {
+                rmSync(lock, { force: true });
+                continue;
             }
             if (Date.now() > deadline)
                 throw new Error(`Forkpoint could not save: ${lock} is held by another process. If no Forkpoint is running, delete that file.`);
