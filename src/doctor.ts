@@ -36,8 +36,20 @@ export async function doctor(cwd = process.cwd(), opts: { launch?: Launch; run?:
   }
   const coveredByExtension = (t: string) =>
     (t === "cursor" && viaExtension.some((e) => e.via === "cursor")) || ((t === "copilot" || t === "vscode") && viaExtension.some((e) => e.via === "vscode"));
+  const claude = tools.find((t) => t.target === "claude");
+  if (claude?.viaPlugin) {
+    out.push({ ok: true, title: "Claude Code: installed as the Forkpoint plugin", detail: "Claude Code starts the server itself." });
+    if (claude.registered) {
+      out.push({
+        ok: "warn",
+        title: "Claude Code has Forkpoint twice (plugin and setup)",
+        detail: "Every tool would show up twice. Keep the plugin and run `" + cli + " remove`, or uninstall the plugin with /plugin.",
+      });
+    }
+  }
   for (const t of tools) {
     if (t.target === "vscode" && !t.registered) continue;
+    if (t.target === "claude" && t.viaPlugin) continue;
     if (t.registered) out.push({ ok: true, title: `${label(t.target)}: registered`, detail: t.where });
     else if (coveredByExtension(t.target)) continue;
     else if (t.found) {
@@ -53,7 +65,7 @@ export async function doctor(cwd = process.cwd(), opts: { launch?: Launch; run?:
   if (copilot?.registered && vscode?.registered) {
     out.push({ ok: "warn", title: "VS Code has Forkpoint registered twice", detail: "Both the Copilot config and the VS Code profile list it. Run `" + cli + " remove`, then `" + cli + " setup` without --vscode-profile." });
   }
-  if (!registered.length && !viaExtension.length) {
+  if (!registered.length && !viaExtension.length && !claude?.viaPlugin) {
     out.push({ ok: false, title: "Forkpoint is not registered in any AI tool", detail: `Run \`${cli} setup\`. VS Code and Cursor users can install the extension instead.` });
   }
 

@@ -1,0 +1,12 @@
+{
+  "name": "forkpoint-strict",
+  "displayName": "Forkpoint strict mode",
+  "version": "0.7.0",
+  "description": "Optional add-on to Forkpoint: blocks file edits while a decision waits for you, and blocks installing a package no decision covers.",
+  "author": { "name": "Maheesha Pramuditha", "url": "https://github.com/Maheesh09" },
+  "homepage": "https://github.com/Maheesh09/forkpoint#readme",
+  "repository": "https://github.com/Maheesh09/forkpoint",
+  "license": "MIT",
+  "keywords": ["hook", "design-decisions"],
+  "dependencies": ["forkpoint"]
+}

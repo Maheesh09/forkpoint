@@ -1,0 +1,19 @@
+{
+  "name": "forkpoint",
+  "description": "Forkpoint for Claude Code: the AI stops at design forks and you make the decision.",
+  "owner": { "name": "Maheesha Pramuditha", "url": "https://github.com/Maheesh09" },
+  "plugins": [
+    {
+      "name": "forkpoint",
+      "source": "./plugins/forkpoint",
+      "category": "learning",
+      "tags": ["mcp", "design-decisions", "adr", "learning"]
+    },
+    {
+      "name": "forkpoint-strict",
+      "source": "./plugins/forkpoint-strict",
+      "category": "learning",
+      "tags": ["hook", "design-decisions"]
+    }
+  ]
+}

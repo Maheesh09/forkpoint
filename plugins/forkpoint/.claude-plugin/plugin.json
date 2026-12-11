@@ -1,0 +1,11 @@
+{
+  "name": "forkpoint",
+  "displayName": "Forkpoint",
+  "version": "0.7.0",
+  "description": "You make the design decisions, the AI writes the code. Claude stops at real design forks, you pick, and Forkpoint keeps a decision journal and skill profile.",
+  "author": { "name": "Maheesha Pramuditha", "url": "https://github.com/Maheesh09" },
+  "homepage": "https://github.com/Maheesh09/forkpoint#readme",
+  "repository": "https://github.com/Maheesh09/forkpoint",
+  "license": "MIT",
+  "keywords": ["mcp", "design-decisions", "adr", "learning"]
+}

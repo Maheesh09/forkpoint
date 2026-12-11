@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "forkpoint": {
+      "command": "npx",
+      "args": ["-y", "forkpoint-mcp@0.7.0", "serve"]
+    }
+  }
+}

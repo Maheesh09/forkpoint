@@ -168,6 +168,8 @@ export interface Detected {
   registered: boolean;
   where: string;
   note?: string;
+  /** Claude Code only: the Forkpoint plugin is enabled, so Claude Code starts the server itself. */
+  viaPlugin?: boolean;
 }
 
 /** Which tools are on this computer, and whether Forkpoint is registered in each. */
@@ -183,6 +185,7 @@ export function detect(run: Runner = claudeCli): Detected[] {
       registered: !!claudeState?.mcpServers?.[SERVER_NAME],
       where: "user scope (~/.claude.json)",
       note: cli ? undefined : "the `claude` command was not found on PATH",
+      viaPlugin: claudePlugins().main,
     },
     {
       target: "cursor",
@@ -204,6 +207,18 @@ export function detect(run: Runner = claudeCli): Detected[] {
       note: "older format; only with --vscode-profile, so the server is not listed twice",
     },
   ];
+}
+
+/**
+ * Which Forkpoint plugins are enabled in Claude Code's user settings (`enabledPlugins`, keys like
+ * "forkpoint@forkpoint"). The plugin runs the server and the strict hook itself, so setup and doctor
+ * must not treat Claude Code as unregistered, or register it a second time.
+ */
+export function claudePlugins(): { main: boolean; strict: boolean } {
+  const enabled = safeRead(claudeSettingsPath())?.enabledPlugins;
+  const on = (name: string) =>
+    !!enabled && typeof enabled === "object" && Object.entries(enabled).some(([id, v]) => v === true && id.split("@")[0] === name);
+  return { main: on("forkpoint"), strict: on("forkpoint-strict") };
 }
 
 function safeRead(file: string): Json | undefined {
@@ -254,6 +269,10 @@ export function setup(opts: SetupOptions = {}): StepResult[] {
     try {
       switch (d.target) {
         case "claude": {
+          if (d.viaPlugin) {
+            results.push({ target: "claude", ok: true, message: "the Forkpoint plugin is installed, so Claude Code already starts the server. Skipped" });
+            break;
+          }
           if (!hasClaudeCli(run)) {
             results.push({ target: "claude", ok: false, message: "the `claude` command was not found. Install Claude Code, then run setup again." });
             break;
@@ -296,7 +315,9 @@ export function setup(opts: SetupOptions = {}): StepResult[] {
     }
   }
 
-  if (opts.strict) {
+  if (opts.strict && claudePlugins().strict) {
+    results.push({ target: "hook", ok: true, message: "the forkpoint-strict plugin is installed and already adds the hook. Skipped" });
+  } else if (opts.strict) {
     const hookCommand = [launch.command, ...launch.args, "hook"].map(shellQuote).join(" ");
     try {
       editJson(claudeSettingsPath(), (j) => addClaudeHook(j, hookCommand));
@@ -337,7 +358,7 @@ export function remove(run: Runner = claudeCli): StepResult[] {
   return results;
 }
 
-const HOOK_MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash";
+export const HOOK_MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash";
 
 function isForkpointHook(entry: Json): boolean {
   return (entry.hooks ?? []).some((h: Json) => typeof h.command === "string" && / hook$/.test(h.command) && /forkpoint/i.test(h.command));
