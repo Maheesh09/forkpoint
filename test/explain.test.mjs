@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -119,6 +119,28 @@ test("AI map: checked against the real files, code filled in by Forkpoint", () =
   assert.equal(byId(m, "postgres").fork.status, "confirmed");
   assert.equal(m.flows[0].trigger, "The user presses Place order");
   assert.match(m.flows[0].steps[3].code.lines.join("\n"), /stripe\.paymentIntents\.create/, "code comes from the file, not the AI");
+});
+
+test("AI map: a symlink inside the project that points outside it is never read", (t) => {
+  sandbox();
+  const root = shop();
+  const outside = mkdtempSync(join(tmpdir(), "fp-secret-"));
+  writeFileSync(join(outside, "secret.txt"), "TOKEN=hunter2\n");
+  try {
+    symlinkSync(join(outside, "secret.txt"), join(root, "notes.txt"));
+  } catch {
+    return t.skip("symlinks need extra rights here");
+  }
+  const input = aiMapSchema.parse({
+    ...AI_MAP,
+    flows: [{ title: "Leak", steps: [
+      { node: "checkout", file: "web/src/pages/Checkout.tsx", line: 7, say: "The page posts the cart." },
+      { node: "orders-route", file: "notes.txt", line: 1, say: "Read the notes." },
+    ] }],
+  });
+  const { map, errors } = checkMap(root, input);
+  assert.ok(!map.flows.some((f) => f.steps.some((st) => st.file === "notes.txt")), "the linked file is treated as missing");
+  assert.ok(errors.some((e) => /notes\.txt/.test(e)));
 });
 
 test("forkpoint_explain: brief first, then the map; saved and drawn", async () => {
