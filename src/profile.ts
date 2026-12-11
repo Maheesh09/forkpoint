@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { forkpointHome, Mode, readJson, writeJsonAtomic } from "./home.js";
+import { forkpointHome, Mode, readJson, withFileLock, writeJsonAtomic } from "./home.js";
 import type { CheckResult, ReasonQuality, Verdict } from "./store.js";
 
 /**
@@ -81,6 +81,10 @@ export function isStrong(topic: string, profile = readProfile()): boolean {
 }
 
 export function record(topic: string, event: ProfileEvent, project?: string): number {
+  return withFileLock(file(), () => recordLocked(topic, event, project));
+}
+
+function recordLocked(topic: string, event: ProfileEvent, project?: string): number {
   const d = delta(event);
   const profile = readProfile();
   const now = new Date().toISOString();

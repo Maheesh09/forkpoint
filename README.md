@@ -109,7 +109,7 @@ or the folder it was started in (never your home or a system folder).
 | `forkpoint remove` | Unregister from every tool. Journals are kept |
 | `forkpoint mode [quick\|learn\|adaptive]` | Show or change the mode |
 | `forkpoint dashboard` | Open the local dashboard. `--port`, `--no-open` |
-| `forkpoint explain` | Open the walkthrough of the project you're in: the map your AI made (or a quick scan), with requests played through your files. `--root DIR`, `--port`, `--no-open`, `--text` or `--json` to print it, `--map FILE` to load a map |
+| `forkpoint explain` | Open the walkthrough of the project you're in: the map your AI made (or a quick scan), with requests played through your files. `--root DIR` (a subfolder such as `backend/` is mapped on its own), `--port`, `--no-open`, `--text` or `--json` to print it, `--map FILE` to load a map |
 | `forkpoint export` | Write `DECISIONS.md` into the project. `--viva` writes a viva pack, `--out FILE` |
 | `forkpoint log` | Print the project's decisions |
 | `forkpoint scenario` | Show the next consequence scenario |

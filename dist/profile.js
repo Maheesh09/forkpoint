@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { forkpointHome, readJson, writeJsonAtomic } from "./home.js";
+import { forkpointHome, readJson, withFileLock, writeJsonAtomic } from "./home.js";
 /** A topic at or above this score is "strong": adaptive mode stops asking about it. */
 export const STRONG_AT = 6;
 const HISTORY_LIMIT = 300;
@@ -41,6 +41,9 @@ export function isStrong(topic, profile = readProfile()) {
     return topic !== "other" && scoreOf(topic, profile) >= STRONG_AT;
 }
 export function record(topic, event, project) {
+    return withFileLock(file(), () => recordLocked(topic, event, project));
+}
+function recordLocked(topic, event, project) {
     const d = delta(event);
     const profile = readProfile();
     const now = new Date().toISOString();

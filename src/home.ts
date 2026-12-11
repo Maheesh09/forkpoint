@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
@@ -37,9 +37,12 @@ export function readConfig(): GlobalConfig {
 }
 
 export function writeConfig(update: Partial<GlobalConfig>): GlobalConfig {
-  const next = { ...readConfig(), ...update, version: 2 as const };
-  writeJsonAtomic(join(forkpointHome(), "config.json"), next);
-  return next;
+  const file = join(forkpointHome(), "config.json");
+  return withFileLock(file, () => {
+    const next = { ...readConfig(), ...update, version: 2 as const };
+    writeJsonAtomic(file, next);
+    return next;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +197,58 @@ export function writeJsonAtomic(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
-  renameSync(tmp, file);
+  // Windows refuses the rename for a moment while another process (or a virus scanner) reads the file.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(tmp, file);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 20 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw err;
+      sleepSync(10);
+    }
+  }
+}
+
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms: number): void {
+  Atomics.wait(sleeper, 0, 0, ms);
+}
+
+/** A lock older than this was left by a process that crashed. Real updates take milliseconds. */
+const STALE_LOCK_MS = 10_000;
+
+/**
+ * Run a read-modify-write of `file` while holding `<file>.lock`. Every AI tool runs its own Forkpoint
+ * server, and the editor extension and the dashboard write too, so without the lock two of them can
+ * read the same journal and the later save silently drops the other's change.
+ */
+export function withFileLock<T>(file: string, update: () => T, timeoutMs = 5000): T {
+  mkdirSync(dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + timeoutMs;
+  for (let wait = 2; ; wait = Math.min(wait * 2, 50)) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS) {
+          rmSync(lock, { force: true });
+          continue;
+        }
+      } catch {
+        continue; // released between the open and the stat
+      }
+      if (Date.now() > deadline) throw new Error(`Forkpoint could not save: ${lock} is held by another process. If no Forkpoint is running, delete that file.`);
+      sleepSync(wait);
+    }
+  }
+  try {
+    return update();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 export function slug(s: string): string {
@@ -221,9 +275,11 @@ function editorsFile(): string {
 }
 
 export function recordEditorRegistration(reg: Omit<EditorRegistration, "at">): void {
-  const all = readJson<Record<string, EditorRegistration>>(editorsFile()) ?? {};
-  all[reg.app] = { ...reg, at: new Date().toISOString() };
-  writeJsonAtomic(editorsFile(), all);
+  withFileLock(editorsFile(), () => {
+    const all = readJson<Record<string, EditorRegistration>>(editorsFile()) ?? {};
+    all[reg.app] = { ...reg, at: new Date().toISOString() };
+    writeJsonAtomic(editorsFile(), all);
+  });
 }
 
 /** Editors where the extension registered the server recently (it re-records on every start). */

@@ -1,6 +1,7 @@
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { forkpointHome, identifyProject, ProjectInfo, projectsDir, readJson, slug as slugify, writeJsonAtomic } from "./home.js";
+import { cpSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { forkpointHome, identifyProject, ProjectInfo, projectsDir, readJson, slug as slugify, withFileLock, writeJsonAtomic } from "./home.js";
 
 export const TOPICS = [
   "library",
@@ -121,24 +122,51 @@ export const LEGACY_DIR = ".forkpoint";
 export class Store {
   readonly project: ProjectInfo;
   readonly dir: string;
+  /**
+   * The subfolder to explain, relative to the project root with forward slashes ("" = the whole project).
+   * Decisions are kept per repository, but a monorepo's `backend/` can be mapped and explained on its own.
+   */
+  readonly focus: string;
   /** Set when a v0.2 `.forkpoint/` folder was imported by this instance. */
   migrated = false;
 
-  constructor(rootOrProject: string | ProjectInfo) {
+  /**
+   * Pass a folder (the project root or any folder inside it) or an already identified project.
+   * A folder below the repository root becomes the `focus` for `forkpoint explain`.
+   */
+  constructor(rootOrProject: string | ProjectInfo, focus?: string) {
     this.project = typeof rootOrProject === "string" ? identifyProject(rootOrProject) : rootOrProject;
     this.dir = join(projectsDir(), this.project.id);
+    this.focus = subfolder(this.project.root, typeof rootOrProject === "string" ? rootOrProject : focus);
     this.migrateLegacy();
   }
 
-  /** Open a journal by its id (the folder name under ~/.forkpoint/projects). */
-  static byId(id: string): Store | undefined {
+  /** Open a journal by its id (the folder name under ~/.forkpoint/projects), optionally focused on a subfolder. */
+  static byId(id: string, focus?: string): Store | undefined {
     if (!/^[a-z0-9-]+$/.test(id)) return undefined;
     const info = readJson<Omit<ProjectInfo, "id">>(join(projectsDir(), id, "project.json"));
-    return info ? new Store({ ...info, id }) : undefined;
+    return info ? new Store({ ...info, id }, focus) : undefined;
   }
 
   get root(): string {
     return this.project.root;
+  }
+
+  /** The folder `forkpoint explain` maps: the focused subfolder, or the project root. */
+  get focusDir(): string {
+    return this.focus ? join(this.root, this.focus) : this.root;
+  }
+
+  /** "shop" or, when focused on a subfolder, "shop/backend". */
+  get displayName(): string {
+    return this.focus ? `${this.project.name}/${this.focus}` : this.project.name;
+  }
+
+  /** explain-map.json for the whole project; explain-map.<folder>-<hash>.json for a subfolder. */
+  private explainFile(base: "explain-map" | "explain"): string {
+    if (!this.focus) return join(this.dir, `${base}.json`);
+    const hash = createHash("sha256").update(this.focus).digest("hex").slice(0, 6);
+    return join(this.dir, `${base}.${slugify(this.focus) || "sub"}-${hash}.json`);
   }
 
   /** True once anything has been recorded for this project. */
@@ -149,6 +177,16 @@ export class Store {
   private load(): Full {
     const data = readJson<Data>(join(this.dir, "decisions.json"));
     return { decisions: data?.decisions ?? [], scenarios: data?.scenarios ?? [], checks: data?.checks ?? [] };
+  }
+
+  /** Load, change and save the journal under a lock, so other Forkpoint processes can't overwrite the change. */
+  private update<T>(change: (data: Full) => T): T {
+    return withFileLock(join(this.dir, "decisions.json"), () => {
+      const data = this.load();
+      const result = change(data);
+      this.save(data);
+      return result;
+    });
   }
 
   private save(data: Full): void {
@@ -167,27 +205,30 @@ export class Store {
 
   /** The architecture map the user's AI built with forkpoint_explain, if any. */
   explainMap(): import("./explain-map.js").SavedMap | undefined {
-    const saved = readJson<import("./explain-map.js").SavedMap>(join(this.dir, "explain-map.json"));
+    const saved = readJson<import("./explain-map.js").SavedMap>(this.explainFile("explain-map"));
     return saved?.version === 1 && saved.map ? saved : undefined;
   }
 
   saveExplainMap(saved: import("./explain-map.js").SavedMap): void {
     this.remember();
-    writeJsonAtomic(join(this.dir, "explain-map.json"), saved);
+    writeJsonAtomic(this.explainFile("explain-map"), saved);
   }
 
   /** Reasons the user confirmed or rewrote on the `forkpoint explain` map, by node id. */
   explainNotes(): Record<string, { reason: string; at: string }> {
-    return readJson<Record<string, { reason: string; at: string }>>(join(this.dir, "explain.json")) ?? {};
+    return readJson<Record<string, { reason: string; at: string }>>(this.explainFile("explain")) ?? {};
   }
 
   setExplainNote(node: string, reason: string | undefined): Record<string, { reason: string; at: string }> {
-    const notes = this.explainNotes();
-    if (reason) notes[node] = { reason, at: new Date().toISOString() };
-    else delete notes[node];
+    const file = this.explainFile("explain");
     this.remember();
-    writeJsonAtomic(join(this.dir, "explain.json"), notes);
-    return notes;
+    return withFileLock(file, () => {
+      const notes = this.explainNotes();
+      if (reason) notes[node] = { reason, at: new Date().toISOString() };
+      else delete notes[node];
+      writeJsonAtomic(file, notes);
+      return notes;
+    });
   }
 
   all(): Decision[] {
@@ -211,35 +252,31 @@ export class Store {
   }
 
   open(input: Omit<Decision, "id" | "slug" | "status" | "createdAt">): Decision {
-    const data = this.load();
-    const id = nextId(data.decisions);
-    const decision: Decision = {
-      ...input,
-      id,
-      slug: slugify(input.title) || "decision",
-      status: "pending",
-      createdAt: new Date().toISOString(),
-    };
-    data.decisions.push(decision);
-    this.save(data);
-    return decision;
+    return this.update((data) => {
+      const decision: Decision = {
+        ...input,
+        id: nextId(data.decisions),
+        slug: slugify(input.title) || "decision",
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+      data.decisions.push(decision);
+      return decision;
+    });
   }
 
   resolve(
     id: number,
     update: { chosen?: string; reason?: string; reasonQuality?: ReasonQuality; skipped: boolean; by?: "user" | "auto" },
   ): Decision {
-    const data = this.load();
-    const decision = data.decisions.find((d) => d.id === id);
-    if (!decision) throw new Error(`No decision with id ${id}`);
-    decision.status = update.skipped ? "skipped" : "decided";
-    decision.chosen = update.skipped ? undefined : update.chosen;
-    decision.reason = update.skipped ? undefined : update.reason?.trim() || undefined;
-    decision.reasonQuality = update.skipped ? undefined : update.reasonQuality ?? rateReason(decision.reason);
-    decision.by = update.by ?? "user";
-    decision.decidedAt = new Date().toISOString();
-    this.save(data);
-    return decision;
+    return this.mutate(id, (decision) => {
+      decision.status = update.skipped ? "skipped" : "decided";
+      decision.chosen = update.skipped ? undefined : update.chosen;
+      decision.reason = update.skipped ? undefined : update.reason?.trim() || undefined;
+      decision.reasonQuality = update.skipped ? undefined : update.reasonQuality ?? rateReason(decision.reason);
+      decision.by = update.by ?? "user";
+      decision.decidedAt = new Date().toISOString();
+    });
   }
 
   /** Rewrite the reason of a decided decision (the user refining their own words). */
@@ -266,45 +303,45 @@ export class Store {
   }
 
   private mutate(id: number, edit: (d: Decision) => void): Decision {
-    const data = this.load();
-    const decision = data.decisions.find((d) => d.id === id);
-    if (!decision) throw new Error(`No decision with id ${id}`);
-    edit(decision);
-    this.save(data);
-    return decision;
+    return this.update((data) => {
+      const decision = data.decisions.find((d) => d.id === id);
+      if (!decision) throw new Error(`No decision with id ${id}`);
+      edit(decision);
+      return decision;
+    });
   }
 
   addScenario(input: Pick<Scenario, "decisionId" | "title" | "story" | "question">): Scenario {
-    const data = this.load();
-    if (!data.decisions.some((d) => d.id === input.decisionId)) throw new Error(`No decision with id ${input.decisionId}`);
-    const scenario: Scenario = { ...input, id: nextId(data.scenarios), status: "open", createdAt: new Date().toISOString() };
-    data.scenarios.push(scenario);
-    this.save(data);
-    return scenario;
+    return this.update((data) => {
+      if (!data.decisions.some((d) => d.id === input.decisionId)) throw new Error(`No decision with id ${input.decisionId}`);
+      const scenario: Scenario = { ...input, id: nextId(data.scenarios), status: "open", createdAt: new Date().toISOString() };
+      data.scenarios.push(scenario);
+      return scenario;
+    });
   }
 
   /** Save the user's answer, and optionally the review (verdict + lesson) from the AI. */
   answerScenario(id: number, update: { answer?: string; verdict?: Verdict; lesson?: string }): Scenario {
-    const data = this.load();
-    const scenario = data.scenarios.find((s) => s.id === id);
-    if (!scenario) throw new Error(`No scenario with id ${id}`);
-    if (update.answer !== undefined) {
-      scenario.answer = update.answer;
-      scenario.answeredAt = new Date().toISOString();
-    }
-    if (update.verdict) scenario.verdict = update.verdict;
-    if (update.lesson !== undefined) scenario.lesson = update.lesson;
-    scenario.status = scenario.verdict ? "reviewed" : scenario.answer ? "answered" : "open";
-    this.save(data);
-    return scenario;
+    return this.update((data) => {
+      const scenario = data.scenarios.find((s) => s.id === id);
+      if (!scenario) throw new Error(`No scenario with id ${id}`);
+      if (update.answer !== undefined) {
+        scenario.answer = update.answer;
+        scenario.answeredAt = new Date().toISOString();
+      }
+      if (update.verdict) scenario.verdict = update.verdict;
+      if (update.lesson !== undefined) scenario.lesson = update.lesson;
+      scenario.status = scenario.verdict ? "reviewed" : scenario.answer ? "answered" : "open";
+      return scenario;
+    });
   }
 
   addCheck(input: Omit<Check, "id" | "at">): Check {
-    const data = this.load();
-    const check: Check = { ...input, id: nextId(data.checks), at: new Date().toISOString() };
-    data.checks.push(check);
-    this.save(data);
-    return check;
+    return this.update((data) => {
+      const check: Check = { ...input, id: nextId(data.checks), at: new Date().toISOString() };
+      data.checks.push(check);
+      return check;
+    });
   }
 
   recaps(): Recap[] {
@@ -312,11 +349,15 @@ export class Store {
   }
 
   addRecap(input: Omit<Recap, "id" | "at">): Recap {
-    const recaps = this.recaps();
-    const recap: Recap = { ...input, id: nextId(recaps), at: new Date().toISOString() };
-    recaps.push(recap);
-    writeJsonAtomic(join(this.dir, "recaps.json"), recaps);
-    if (!this.exists()) this.save(this.load());
+    const file = join(this.dir, "recaps.json");
+    const recap = withFileLock(file, () => {
+      const recaps = this.recaps();
+      const recap: Recap = { ...input, id: nextId(recaps), at: new Date().toISOString() };
+      recaps.push(recap);
+      writeJsonAtomic(file, recaps);
+      return recap;
+    });
+    if (!this.exists()) this.update(() => undefined);
     return recap;
   }
 
@@ -364,8 +405,11 @@ export class Store {
       reasonQuality: d.status === "decided" ? d.reasonQuality ?? rateReason(d.reason) : undefined,
       by: d.by ?? ("user" as const),
     }));
-    this.save({ decisions, scenarios: data.scenarios ?? [], checks: data.checks ?? [] });
-    this.migrated = true;
+    this.migrated = withFileLock(join(this.dir, "decisions.json"), () => {
+      if (this.exists()) return false; // another process imported it first
+      this.save({ decisions, scenarios: data.scenarios ?? [], checks: data.checks ?? [] });
+      return true;
+    });
   }
 }
 
@@ -476,4 +520,18 @@ function jaccard(a: Set<string>, b: Set<string>): number {
   let inter = 0;
   for (const w of a) if (b.has(w)) inter++;
   return inter / (a.size + b.size - inter);
+}
+
+/** `dir` as a subfolder of `root` with forward slashes, or "" when it is the root, outside it, or not a folder. */
+function subfolder(root: string, dir: string | undefined): string {
+  if (!dir) return "";
+  const abs = resolve(root, dir);
+  const rel = relative(root, abs);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return "";
+  try {
+    if (!statSync(abs).isDirectory()) return "";
+  } catch {
+    return "";
+  }
+  return rel.split("\\").join("/");
 }

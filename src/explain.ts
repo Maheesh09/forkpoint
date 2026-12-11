@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fromAiMap } from "./explain-map.js";
+import { findGitRoot } from "./home.js";
 import { Store } from "./store.js";
 
 /**
@@ -941,7 +942,7 @@ export interface ExplainNote {
 export function explain(rootDir: string, store?: Store): ExplainModel {
   const root = resolve(rootDir);
   const saved = store?.explainMap();
-  const model = saved ? fromAiMap(root, saved, store?.project.name ?? basename(root)) : scan(root, store);
+  const model = saved ? fromAiMap(root, saved, store?.displayName ?? basename(root)) : scan(root, store);
   applyReasons(model.nodes, store);
   return model;
 }
@@ -968,7 +969,7 @@ function scan(rootDir: string, store?: Store): ExplainModel {
   const root = resolve(rootDir);
   const sources = readSources(root);
   const man = readManifest(root);
-  const hasGit = existsSync(join(root, ".git"));
+  const hasGit = findGitRoot(root) !== undefined;
   const nodes = buildNodes(root, man, sources.filter((s) => s.side !== "test"), hasGit);
   const code = sources.filter((s) => s.side === "client" || s.side === "server");
   let flows = pickFlows(code, nodes, root);
@@ -991,7 +992,7 @@ function scan(rootDir: string, store?: Store): ExplainModel {
   }
 
   const ordered = nodes.sort((a, b) => LANES.indexOf(a.lane) - LANES.indexOf(b.lane) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
-  const name = store?.project.name ?? basename(root);
+  const name = store?.displayName ?? basename(root);
   return {
     version: 1,
     source: "scan",
