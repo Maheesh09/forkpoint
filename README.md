@@ -24,7 +24,28 @@ Reply with a letter (add "because…" if you like)
 **VS Code or Cursor:** install the Forkpoint extension. It connects the MCP server to your AI chat by
 itself, using the editor's own runtime. No CLI and no Node.js needed.
 
-**Claude Code (or any tool), once per computer:**
+**Claude Code, as a plugin:** inside Claude Code, run
+
+```
+/plugin marketplace add Maheesh09/forkpoint
+/plugin install forkpoint@forkpoint
+```
+
+Restart Claude Code and build as usual. The plugin starts the same server (`npx forkpoint-mcp`, so
+Node.js 20+ is needed) and adds slash commands:
+
+| Command | What it does |
+| --- | --- |
+| `/forkpoint:explain [subfolder]` | Map the project and open the visual walkthrough |
+| `/forkpoint:dashboard` | Open the dashboard |
+| `/forkpoint:doctor` | Check that everything works |
+| `/forkpoint:mode [quick\|learn\|adaptive]` | Show or change how often Forkpoint stops |
+
+For strict mode, also run `/plugin install forkpoint-strict@forkpoint`. Use either the plugin or
+`setup` for Claude Code, not both: with both, every tool shows up twice (`forkpoint doctor` warns
+about it, and `forkpoint remove` takes out the `setup` copy).
+
+**Claude Code without the plugin, Cursor, Copilot or any other tool, once per computer:**
 
 ```bash
 npx forkpoint-mcp setup
@@ -136,6 +157,7 @@ edits while a decision waits for you, and blocks installing a package (`npm i`, 
 `dotnet add package`, `go get`, `cargo add`, …) that no decision covers. It only acts in projects that
 already have a Forkpoint journal. It also blocks installing something that goes against a decision
 (say `mongoose` when you chose PostgreSQL) until you say whether you changed your mind.
+If you use the Claude Code plugin, install `forkpoint-strict@forkpoint` instead; it adds the same hook.
 
 ## When the code drifts from a decision
 
@@ -225,6 +247,10 @@ npm test                              # builds and runs all tests
 cd extension && npm run package       # builds forkpoint.vsix
 cd extension && npm run test:vscode   # runs the extension in a real VS Code (use xvfb-run on Linux)
 ```
+
+The Claude Code plugin lives in `.claude-plugin/marketplace.json` and `plugins/`. Its files pin the
+npm version (`forkpoint-mcp@x.y.z`); a test fails until they match `package.json`, so bump them with
+each release, after the npm publish. Check them with `claude plugin validate .`.
 
 `dist/` is committed on purpose, so installs from GitHub need no build step. CI checks it is up to date.
 The dashboard and walkthrough UIs live in `ui/dashboard.html` and `ui/explain.html` and are embedded by `scripts/embed-ui.mjs`. Requires Node.js 20+.

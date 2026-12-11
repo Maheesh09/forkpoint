@@ -11,7 +11,7 @@ import { forkpointHome, isUnsafeProjectDir, listProjects, Mode, MODES, readConfi
 import { runHook } from "./hook.js";
 import { nextScenario } from "./scenarios.js";
 import { serve } from "./server.js";
-import { cleanLegacy, cliCommand, remove, setup, Target, TARGETS } from "./setup.js";
+import { claudePlugins, cleanLegacy, cliCommand, remove, setup, Target, TARGETS } from "./setup.js";
 import { archiveLegacyFolder, Store } from "./store.js";
 import { VERSION } from "./version.js";
 
@@ -104,6 +104,7 @@ async function main(): Promise<void> {
       const results = remove();
       if (!results.length) console.log("Forkpoint was not registered anywhere.");
       else printSteps(results);
+      if (claudePlugins().main) console.log("\nThe Forkpoint plugin is still installed in Claude Code. Remove it there with /plugin uninstall forkpoint@forkpoint.");
       console.log(`\nYour journals are still in ${forkpointHome()}. Delete that folder to remove them too.`);
       return;
     }
